@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Crown, Plus, Search, Users } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Check, Crown, List, Map as MapIcon, Plus, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import Loading01 from "@/features/template/component/Loading/Loading01";
@@ -11,10 +11,15 @@ import { useGetTeamsQuery } from "@/redux/api/teamApi";
 import { memberName } from "@/redux/types/team";
 import { TeamDialog } from "./TeamDialogs";
 import { SectorFilter } from "@/components/common/SectorFilter";
+import TeamsMap from "./TeamsMap";
 
-/** Teams: cards with current members and how many licenses each covers. */
+/** Teams: cards with current members and how many licenses each covers; or a map of the areas each team covers. */
 export default function TeamsList() {
   const router = useRouter();
+  const pathname = usePathname();
+  const sp = useSearchParams();
+  const view = sp.get("view") === "map" ? "map" : "list";
+  const setView = (v: "list" | "map") => router.replace(v === "map" ? `${pathname}?view=map` : pathname, { scroll: false });
   const { check } = usePermissions();
   const canCreate = check({ allPermissions: ["TEAMS:CREATE"] });
   const [search, setSearch] = useState("");
@@ -36,32 +41,75 @@ export default function TeamsList() {
 
   if (isLoading) return <Loading01 />;
 
+  // List | Map (full width on a phone)
+  const viewSwitch = (
+    <div className="flex w-full overflow-hidden rounded-md border border-slate-300 sm:w-auto" role="group" aria-label="View">
+      {(
+        [
+          ["list", "List", List],
+          ["map", "Map", MapIcon],
+        ] as const
+      ).map(([k, label, Icon]) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={view === k}
+          onClick={() => setView(k)}
+          className={`flex h-9 flex-1 items-center justify-center gap-1.5 px-3 text-sm font-medium sm:flex-none ${view === k ? "bg-primary text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+        >
+          <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      {/* Row 1: the title and the page's one main action */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-primary">Teams</h1>
-          <p className="text-sm text-slate-500">Inspection teams, their members and the licenses each team covers.</p>
+          <p className="text-sm text-slate-500">
+            {view === "map" ? "Which areas each team covers, and how far they are." : "Inspection teams, their members and the licenses each team covers."}
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <SectorFilter />
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Team or member name…" className="w-60 pl-9" />
-          </div>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} className="h-4 w-4 accent-primary" />
-            Show inactive
-          </label>
-          {canCreate && (
-            <Button onClick={() => setCreating(true)} className="gap-2">
-              <Plus className="h-4 w-4" /> New team
-            </Button>
-          )}
-        </div>
+        {canCreate && (
+          <Button onClick={() => setCreating(true)} className="shrink-0 gap-2" aria-label="New team">
+            <Plus className="h-4 w-4" /> <span className="hidden sm:inline">New team</span>
+          </Button>
+        )}
       </div>
 
-      {isError ? (
+      {/* Row 2: one toolbar. List: switch · search · sector · inactive. Map: switch · sector, then the map's own search and filters */}
+      {view === "map" ? (
+        <TeamsMap
+          lead={
+            <>
+              {viewSwitch}
+              <SectorFilter className="order-last w-full sm:order-none sm:w-44" />
+            </>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {viewSwitch}
+          <div className="relative min-w-0 flex-1 sm:max-w-[16rem]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input aria-label="Search team or member" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Team or member" className="bg-white pl-9" />
+          </div>
+          <SectorFilter className="order-last w-full sm:order-none sm:w-44" />
+          <button
+            type="button"
+            aria-pressed={showInactive}
+            onClick={() => setShowInactive((v) => !v)}
+            className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium ${showInactive ? "border-primary bg-primary/10 text-primary" : "border-slate-300 bg-white text-slate-600 hover:border-slate-400"}`}
+          >
+            {showInactive && <Check className="h-4 w-4" aria-hidden="true" />} Inactive teams
+          </button>
+        </div>
+      )}
+
+      {view === "map" ? null : isError ? (
         <p className="py-10 text-center text-red-600">Could not load teams.</p>
       ) : teams.length === 0 ? (
         <p className="py-10 text-center text-sm text-slate-500">No teams found.</p>

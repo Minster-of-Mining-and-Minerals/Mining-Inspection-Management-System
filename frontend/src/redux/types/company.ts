@@ -121,7 +121,10 @@ export interface CompanyListParams {
 
 /** Filters of the license map (the company list's filters plus team, RED ZONE and overdue). */
 export interface LicenseMapParams extends Omit<CompanyListParams, "page" | "limit"> {
+  /** a team, or "none": licenses with no team */
   team_id?: string;
+  /** the current task is the latest of this schedule (default: the license's latest task) */
+  schedule_id?: string;
   red_zone?: boolean;
   overdue?: boolean;
 }
@@ -152,6 +155,12 @@ export interface MapLicenseRow {
   last_inspected_at: string | null;
   open_tasks: number;
   overdue_tasks: number;
+  /** The current task (latest, or the latest of the chosen schedule) */
+  task_id: string | null;
+  task_status: "todo" | "in_progress" | "submitted" | null;
+  task_due_at: string | null;
+  task_round: string | null;
+  task_submitted_at: string | null;
 }
 
 export interface CompanyPayload {

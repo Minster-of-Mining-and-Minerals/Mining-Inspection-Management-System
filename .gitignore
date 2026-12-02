@@ -26,3 +26,7 @@ logs/
 
 # Inspection photos / documents / videos / signatures (private, streamed by the API)
 /backend/storage/
+
+# Local copies kept aside when loading a server backup
+/backend/storage_local/
+/backend/uploads_local/

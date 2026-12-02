@@ -386,10 +386,18 @@ const getLicenseMap = async (req, res) => {
       where.push(`(c.name ILIKE :term OR c.name_am ILIKE :term OR c.tin ILIKE :term OR l.license_number ILIKE :term)`);
       r.term = likeContains(q.search);
     }
-    if (q.team_id) {
+    if (q.team_id === "none") where.push(`NOT EXISTS (SELECT 1 FROM team_licenses tl WHERE tl.license_id = l.license_id)`);
+    else if (q.team_id) {
       if (!isUuid(q.team_id)) return fail(res, 400, "Invalid team_id.");
       where.push(`EXISTS (SELECT 1 FROM team_licenses tl WHERE tl.license_id = l.license_id AND tl.team_id = :team)`);
       r.team = q.team_id;
+    }
+    // The current task of each license: its latest one, or the latest of one schedule (the Teams map's "Round")
+    let taskSchedule = "";
+    if (q.schedule_id) {
+      if (!isUuid(q.schedule_id)) return fail(res, 400, "Invalid schedule_id.");
+      taskSchedule = "AND i.schedule_id = :sched";
+      r.sched = q.schedule_id;
     }
     if (q.red_zone === "true") where.push(`l.notes ILIKE '%red zone%'`);
     if (q.overdue === "true") where.push(`EXISTS (SELECT 1 FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted' AND i.due_at < NOW())`);
@@ -409,12 +417,16 @@ const getLicenseMap = async (req, res) => {
               (SELECT i.score::float FROM inspections i WHERE i.license_id = l.license_id AND i.status = 'submitted' ORDER BY i.submitted_at DESC LIMIT 1) AS last_score,
               (SELECT MAX(i.submitted_at) FROM inspections i WHERE i.license_id = l.license_id AND i.status = 'submitted') AS last_inspected_at,
               (SELECT COUNT(*)::int FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted') AS open_tasks,
-              (SELECT COUNT(*)::int FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted' AND i.due_at < NOW()) AS overdue_tasks
+              (SELECT COUNT(*)::int FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted' AND i.due_at < NOW()) AS overdue_tasks,
+              tk.inspection_id AS task_id, tk.status AS task_status, tk.due_at AS task_due_at, tk.occurrence_date AS task_round, tk.submitted_at AS task_submitted_at
          FROM company_licenses l
          JOIN companies c ON c.company_id = l.company_id
          JOIN sector_nodes sec ON sec.sector_node_id = l.sector_node_id
          LEFT JOIN LATERAL (SELECT tm.team_id, tm.name FROM team_licenses tl JOIN teams tm ON tm.team_id = tl.team_id
                              WHERE tl.license_id = l.license_id ORDER BY tl.created_at LIMIT 1) t ON TRUE
+         LEFT JOIN LATERAL (SELECT i.inspection_id, i.status, i.due_at, i.occurrence_date, i.submitted_at FROM inspections i
+                             WHERE i.license_id = l.license_id ${taskSchedule}
+                             ORDER BY i.occurrence_date DESC, i.created_at DESC LIMIT 1) tk ON TRUE
         WHERE ${where.join(" AND ")}
         ORDER BY c.name, l.license_number`,
       { replacements: r },

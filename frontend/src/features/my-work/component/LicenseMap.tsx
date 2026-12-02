@@ -20,6 +20,8 @@ export interface MapLicense {
   boundary: LicenseBoundary;
   /** Fill colour (e.g. by team or score); default navy, and gold when selected */
   color?: string;
+  /** Bolder fill and outline, to tell colours apart when zoomed out (the Teams map) */
+  strong?: boolean;
 }
 
 interface Props {
@@ -48,7 +50,8 @@ const NAVY = "#073A55";
 const GOLD = "#B88F14";
 const BLUE = "#2563EB";
 
-const styleOf = (selected: boolean, color?: string): Leaflet.PathOptions => {
+const styleOf = (selected: boolean, color?: string, strong?: boolean): Leaflet.PathOptions => {
+  if (color && strong) return selected ? { color: "#0F172A", weight: 3.5, fillColor: color, fillOpacity: 0.75 } : { color, weight: 2.6, fillColor: color, fillOpacity: 0.55 };
   if (color) return selected ? { color: "#14212B", weight: 3, fillColor: color, fillOpacity: 0.6 } : { color, weight: 1.6, fillColor: color, fillOpacity: 0.32 };
   return selected ? { color: GOLD, weight: 3, fillColor: "#E8C468", fillOpacity: 0.35 } : { color: NAVY, weight: 1.6, fillColor: NAVY, fillOpacity: 0.14 };
 };
@@ -61,8 +64,8 @@ const asFeature = (boundary: LicenseBoundary) => ({ type: "Feature" as const, pr
  */
 const DOT_MAX_ZOOM = 10;
 
-const dotStyle = (selected: boolean, color?: string): Leaflet.CircleMarkerOptions => ({
-  radius: selected ? 8 : 6,
+const dotStyle = (selected: boolean, color?: string, strong?: boolean): Leaflet.CircleMarkerOptions => ({
+  radius: selected ? (strong ? 10 : 8) : strong ? 8 : 6,
   color: selected ? (color ? "#14212B" : "#6E5208") : "#FFFFFF",
   weight: selected ? 2.5 : 1.5,
   fillColor: selected && !color ? GOLD : color ?? NAVY,
@@ -87,11 +90,11 @@ function drawAreas(
   const front: Leaflet.Layer[] = [];
   for (const lic of licenses) {
     const on = highlighted.has(lic.id);
-    const shape = L.geoJSON(asFeature(lic.boundary), { style: () => styleOf(on, lic.color) });
+    const shape = L.geoJSON(asFeature(lic.boundary), { style: () => styleOf(on, lic.color, lic.strong) });
     shape.bindTooltip(lic.label, { permanent: licenses.length <= 25 || on, direction: "center", className: "license-area-label" });
     shape.on("click", () => onSelect(lic.id));
     shape.addTo(areas);
-    const dot = L.circleMarker(shape.getBounds().getCenter(), dotStyle(on, lic.color));
+    const dot = L.circleMarker(shape.getBounds().getCenter(), dotStyle(on, lic.color, lic.strong));
     dot.bindTooltip(lic.label, { direction: "top", offset: [0, -6] });
     dot.on("click", () => onSelect(lic.id));
     dot.addTo(dots);
