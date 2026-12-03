@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Teams page — admin guide</title>
+<style>
+  @page { size: A4; margin: 10mm 12mm 9mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", "Noto Sans", Arial, sans-serif; color: #0F1C26; font-size: 10.5pt; line-height: 1.4; }
+  header { display: flex; align-items: flex-end; gap: 12px; padding-bottom: 6px; border-bottom: 3px solid #0B3B5C; }
+  header .t { flex: 1; }
+  h1 { margin: 0; font-size: 22pt; color: #0B3B5C; }
+  .sub { margin: 2px 0 0; font-size: 10.5pt; color: #3A4A57; }
+  .org { text-align: right; font-size: 8.6pt; color: #3A4A57; }
+  .org b { display: block; color: #0B3B5C; font-size: 9.6pt; }
+  h2 { margin: 12px 0 4px; font-size: 13pt; color: #0B3B5C; display: flex; align-items: center; gap: 7px; }
+  h2 .n { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #0B3B5C; color: #fff; font-size: 11pt; align-items: center; justify-content: center; flex: none; }
+  ul { margin: 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  .btn { display: inline-block; padding: 0 5px; border: 1.2px solid #0B3B5C; border-radius: 5px; font-weight: 700; color: #0B3B5C; font-size: 9.6pt; line-height: 1.45; white-space: nowrap; }
+  .solid { background: #0B3B5C; color: #fff; }
+  figure { margin: 6px 0 0; }
+  figure img { display: block; width: 100%; border: 1px solid #C7D1D9; border-radius: 8px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) 80mm; gap: 7mm; align-items: start; }
+  footer { margin-top: 12px; font-size: 8.4pt; color: #5A6B78; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="t">
+    <h1>The Teams page</h1>
+    <p class="sub">Admin guide · Sidebar → <b>Teams</b></p>
+  </div>
+  <div class="org"><b>Ministry of Mines</b>Mining Inspection Management System</div>
+</header>
+
+<h2><span class="n">1</span>Choose a view</h2>
+<figure><img src="images/teams-header.png" alt="Top of the Teams page: New team button, List and Map switch, search, sector and Inactive teams"></figure>
+<ul>
+  <li><span class="btn solid">☰ List</span> the teams · <span class="btn">Map</span> where they work</li>
+  <li><span class="btn solid">+ New team</span> creates a team</li>
+</ul>
+
+<h2><span class="n">2</span>List: the teams</h2>
+<ul>
+  <li>Each card: the team, its <b>members</b> (👑 leader) and its <b>licenses</b>.</li>
+  <li><b>Click a card</b> to open the team and manage it.</li>
+</ul>
+
+<h2><span class="n">3</span>Map: the areas of each team</h2>
+<figure><img src="images/teams-map.png" alt="Teams map: team list with tick boxes on the left, license areas in team colours on the map"></figure>
+<div class="row">
+  <ul>
+    <li>Each colour is a team. <b>Grey</b> = no team.</li>
+    <li><b>Tick</b> the teams you want to see. <span class="btn">Only</span> shows one team.</li>
+    <li><b>Click an area</b> to see the company and its inspection.</li>
+  </ul>
+  <ul>
+    <li>Filter by <b>Status</b>, <b>Region</b>, <b>License type</b>.</li>
+    <li><span class="btn">✕ Clear all</span> resets everything.</li>
+    <li><b>⤢</b> full screen.</li>
+  </ul>
+</div>
+
+<footer>Ministry of Mines · Mining Inspection Management System · Questions: contact the system administrator</footer>
+</body>
+</html>

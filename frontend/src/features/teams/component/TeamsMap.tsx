@@ -54,6 +54,8 @@ const STATUS_CLS: Record<Status, string> = {
   todo: "text-slate-600",
   overdue: "text-red-700",
 };
+// Dots in the totals strip above the map
+const STATUS_DOT: Record<Status | "none", string> = { submitted: "#1B7A3E", in_progress: "#D97706", todo: "#64748B", overdue: "#B42318", none: "#94A3B8" };
 const statusOf = (l: MapLicenseRow): Status | null =>
   !l.task_status ? null : l.task_status === "submitted" ? "submitted" : l.task_due_at && new Date(l.task_due_at) < new Date() ? "overdue" : l.task_status;
 
@@ -148,6 +150,12 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
   const focusIds = useMemo(() => (term ? mapLicenses.map((m) => m.id) : undefined), [term, mapLicenses]);
   const chosen = selected ? rows.find((r) => r.license_id === selected) ?? null : null;
   const withoutArea = visible.filter((r) => !r.boundary).length;
+  // Totals of what the map shows now (after every filter and tick box)
+  const totals = useMemo(() => {
+    const by: Record<Status | "none", number> = { submitted: 0, in_progress: 0, todo: 0, overdue: 0, none: 0 };
+    for (const r of visible) by[statusOf(r) ?? "none"] += 1;
+    return { licenses: visible.length, teams: new Set(visible.filter((r) => r.team_id).map((r) => r.team_id)).size, by };
+  }, [visible]);
 
   const toggleTeam = (id: string) =>
     setHidden((h) => {
@@ -246,7 +254,7 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
               />
               <span className="text-sm font-semibold text-slate-900">All teams</span>
               <span className="ml-auto text-xs text-slate-500">
-                {teams.length - teams.filter((t) => hidden.has(t.id)).length} of {teams.length} shown · {rows.length} licenses
+                {teams.length - teams.filter((t) => hidden.has(t.id)).length} of {teams.length} shown
               </span>
             </label>
             <ul className={`flex gap-2 overflow-x-auto p-2 lg:flex-1 lg:flex-col lg:gap-0.5 lg:overflow-y-auto ${NO_SCROLLBAR}`}>
@@ -292,7 +300,33 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
           </aside>
 
           {/* Map */}
-          <div className={`relative order-2 isolate h-[45vh] min-h-[280px] overflow-hidden rounded-xl border border-slate-200 bg-slate-100 lg:order-none lg:h-auto ${max.frameClass}`}>
+          <div className={`relative order-2 isolate flex h-[52vh] min-h-[340px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:order-none lg:h-auto ${max.frameClass}`}>
+            {/* Totals of what the map shows */}
+            <div className="flex flex-none flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-slate-200 px-3 py-2 sm:px-4" aria-live="polite">
+              <p className="text-sm text-slate-700">
+                <span className="mr-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">On the map</span>
+                <b className="text-base text-primary">{totals.licenses}</b> license{totals.licenses === 1 ? "" : "s"} · <b className="text-base text-primary">{totals.teams}</b> team{totals.teams === 1 ? "" : "s"}
+              </p>
+              {totals.licenses > 0 && (
+                <>
+                  <span className="hidden h-5 w-px bg-slate-200 sm:block" aria-hidden="true" />
+                  <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700" aria-label="By status">
+                    {([...(Object.keys(STATUS_LABEL) as Status[]), "none"] as const).map((k) =>
+                      totals.by[k] ? (
+                        <li key={k} className="flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="h-2 w-2 flex-none rounded-full" style={{ background: STATUS_DOT[k] }} aria-hidden="true" />
+                          <b className="text-slate-900">{totals.by[k]}</b> {k === "none" ? "No inspection" : STATUS_LABEL[k]}
+                        </li>
+                      ) : null,
+                    )}
+                  </ul>
+                </>
+              )}
+              {(isFetching || withoutArea > 0) && (
+                <span className="text-[11px] text-slate-500 sm:ml-auto">{isFetching ? "Loading…" : `${withoutArea} ha${withoutArea === 1 ? "s" : "ve"} no mapped area`}</span>
+              )}
+            </div>
+            <div className="relative min-h-0 flex-1 bg-slate-100">
             <LicenseMap
               className="absolute inset-0"
               ariaLabel={`Map of ${mapLicenses.length} license areas, coloured by team`}
@@ -311,12 +345,8 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
             {noneTicked && (
               <span className="absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white/95 px-4 py-2 text-sm font-semibold text-slate-700 shadow">No team selected. Tick a team in the list.</span>
             )}
-            {(isFetching || withoutArea > 0) && (
-              <span className="absolute bottom-3 right-3 z-10 rounded-md bg-white/95 px-2 py-1 text-[11px] text-slate-600 shadow">
-                {isFetching ? "Loading…" : `${withoutArea} license${withoutArea === 1 ? "" : "s"} without a mapped area`}
-              </span>
-            )}
             {chosen && <AreaCard l={chosen} team={teamName(chosen.team_id)} colour={chosen.team_id ? colourOf.get(chosen.team_id) ?? NO_TEAM : NO_TEAM} onClose={() => setSelected(null)} />}
+            </div>
           </div>
         </div>
       )}
