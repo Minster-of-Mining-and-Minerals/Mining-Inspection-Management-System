@@ -10,7 +10,7 @@ export interface TaskListParams {
   submitted_by?: string;
   license_type?: string;
   region_id?: string;
-  /** YYYY-MM-DD; of the submission day (default); date_field=assigned: of the round day; active: open during those days */
+  /** YYYY-MM-DD; of the submission day (default); date_field=assigned: of the round day; active: submitted in those days, or not submitted yet */
   from?: string;
   to?: string;
   date_field?: "submitted" | "assigned" | "active";

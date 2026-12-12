@@ -4,7 +4,7 @@
  *   GET /api/dashboard/analytics?from=&to=&team_id=&submitted_by=&form_id=&schedule_id=&company_id=&license_type=&region_id=
  *
  * Two kinds of numbers, both for the chosen period:
- *   - workload: tasks open during the period, whenever their round started (utils/activePeriod.js)
+ *   - workload: tasks submitted in the period + all not submitted yet (utils/activePeriod.js)
  *   - results:  inspections submitted in the period (on time, scores, answers, regions, companies)
  * Results are compared with the period of the same length just before.
  *
@@ -111,7 +111,7 @@ const getAnalytics = async (req, res) => {
     const { where, r } = commonFilters(query, req);
     const by = query.submitted_by && isUuid(query.submitted_by) ? query.submitted_by : null;
 
-    // ---- workload: tasks open during the period ----
+    // ---- workload: tasks submitted in the period + all not submitted yet ----
     const taskWhere = [...where, ...activePeriodSql("i", from && ":from", to && ":to")];
     const tw = taskWhere.length ? `WHERE ${taskWhere.join(" AND ")}` : "";
 

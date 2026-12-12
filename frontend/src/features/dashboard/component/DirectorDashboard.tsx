@@ -2,7 +2,7 @@
 
 /**
  * The director's dashboard: one set of filters for everything below it.
- *   Workload  — tasks open during the period (whenever their round started): due, submitted, overdue
+ *   Workload  — tasks submitted in the period, and all not submitted yet (whenever their round started)
  *   Results   — inspections submitted in the period: on time, scores, answers, regions, companies
  *   Map       — where they were submitted
  * Central users looking at all sectors also get the headline numbers per sector.
@@ -77,7 +77,7 @@ export default function DirectorDashboard() {
 function Body({ data, base }: { data: Analytics; base: MapFilters }) {
   const router = useRouter();
   const go = (extra: Record<string, string | undefined>) => listLink(base, extra);
-  // The workload numbers: the same inspections, i.e. open during the period (whoever submitted them)
+  // The workload numbers: the same inspections, i.e. submitted in the period or not submitted yet
   const goOpen = (extra: Record<string, string | undefined>) => listLink(base, { submitted_by: undefined, ...extra, date_field: "active" });
   const w = data.workload;
   const r = data.results;
@@ -160,7 +160,7 @@ function Body({ data, base }: { data: Analytics; base: MapFilters }) {
             <h2 id="teams-title" className="font-semibold text-slate-900">
               Team performance
             </h2>
-            <p className="text-xs text-slate-500">Assigned, remaining and overdue: the team’s tasks open during the period. On time: inspections the team submitted in the period.</p>
+            <p className="text-xs text-slate-500">Assigned, remaining and overdue: tasks the team submitted in the period, and all it still has to do. On time: inspections the team submitted in the period.</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
@@ -403,7 +403,7 @@ function RoundStatus({ completed, inProgress, pending, links }: { completed: num
       <h2 id="round-title" className="font-semibold text-slate-900">
         Inspection status
       </h2>
-      <p className="text-xs text-slate-500">Inspections open during the period</p>
+      <p className="text-xs text-slate-500">Completed in the period, and all still to do</p>
       {total ? (
         <>
           <div className="relative mx-auto mt-2 h-48 w-48">
