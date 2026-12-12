@@ -32,6 +32,14 @@ export function CreateChildModal({
 }: CreateChildModalProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [nameAm, setNameAm] = useState("");
+  const [descriptionAm, setDescriptionAm] = useState("");
+  const reset = () => {
+    setName("");
+    setDescription("");
+    setNameAm("");
+    setDescriptionAm("");
+  };
 
   const [createNode, { isLoading: isCreatingNode }] =
     useCreateSectorNodeMutation();
@@ -53,13 +61,14 @@ export function CreateChildModal({
       const response = await createNode({
         name: name.trim(),
         description: description.trim() || null,
+        name_am: nameAm.trim() || null,
+        description_am: descriptionAm.trim() || null,
         parent_id: parent_id || null,
       }).unwrap();
 
       if (response) {
         toast.success("Structure created successfully!");
-        setName("");
-        setDescription("");
+        reset();
         onClose();
       }
     } catch (error: unknown) {
@@ -74,8 +83,7 @@ export function CreateChildModal({
     if (e.target === e.currentTarget) handleClose();
   };
   const handleClose = () => {
-    setName("");
-    setDescription("");
+    reset();
     onClose();
   };
 
@@ -135,6 +143,41 @@ export function CreateChildModal({
                 placeholder="Enter sector description (optional)"
                 value={description}
                 onChange={(val) => setDescription(val)}
+                className="w-full min-h-[80px] border border-gray-300 px-4 py-3 rounded-md focus:ring focus:ring-primary focus:border-transparent transition-all duration-200 outline-none resize-none"
+                disabled={isCreatingNode}
+              />
+            </div>
+
+            {/* Amharic name and description (same as the Edit form) */}
+            <div>
+              <Label
+                htmlFor="sector-name-am"
+                className="block text-sm text-golden-dark font-medium mb-2"
+              >
+                ስም (አማርኛ) <span className="text-gray-500 font-normal">— optional</span>
+              </Label>
+              <Input
+                id="sector-name-am"
+                lang="am"
+                placeholder="የዘርፉ ስም"
+                value={nameAm}
+                className="w-full h-10 border border-golden-dark"
+                onChange={(e) => setNameAm(e.target.value)}
+                disabled={isCreatingNode}
+              />
+            </div>
+            <div>
+              <Label
+                htmlFor="sector-description-am"
+                className="block text-sm text-golden-dark font-medium mb-2"
+              >
+                መግለጫ (አማርኛ) <span className="text-gray-500 font-normal">— optional</span>
+              </Label>
+              <TextArea
+                id="sector-description-am"
+                placeholder="የዘርፉ መግለጫ"
+                value={descriptionAm}
+                onChange={(val) => setDescriptionAm(val)}
                 className="w-full min-h-[80px] border border-gray-300 px-4 py-3 rounded-md focus:ring focus:ring-primary focus:border-transparent transition-all duration-200 outline-none resize-none"
                 disabled={isCreatingNode}
               />

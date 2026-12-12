@@ -414,6 +414,19 @@ export function CreateSectorModal({
                                     />
                                 </div>
                                 <div className="flex-1 w-full ">
+                                    <Label htmlFor="child-sector-description" className="block text-sm text-primary font-medium mb-2">
+                                        Sector Description
+                                    </Label>
+                                    <TextArea
+                                        rows={3}
+                                        id="child-sector-description"
+                                        placeholder="Enter sector description"
+                                        value={description}
+                                        className="w-full border border-gray-300 px-4 py-3 rounded-md focus:ring focus:ring-primary focus:border-transparent transition-all duration-200 outline-none"
+                                        onChange={(val) => setDescription(val)}
+                                    />
+                                </div>
+                                <div className="flex-1 w-full ">
                                     <Label htmlFor="child-sector-name-am" className="block text-sm text-primary font-medium mb-2">
                                         ስም (አማርኛ) <span className="text-gray-500 font-normal">— optional</span>
                                     </Label>
@@ -424,6 +437,19 @@ export function CreateSectorModal({
                                         value={nameAm}
                                         className="w-full h-10 border border-gray-300 px-4 py-3 rounded-md focus:ring focus:ring-primary focus:border-transparent transition-all duration-200 outline-none"
                                         onChange={(e) => setNameAm(e.target.value)}
+                                    />
+                                </div>
+                                <div className="flex-1 w-full ">
+                                    <Label htmlFor="child-sector-description-am" className="block text-sm text-primary font-medium mb-2">
+                                        መግለጫ (አማርኛ) <span className="text-gray-500 font-normal">— optional</span>
+                                    </Label>
+                                    <TextArea
+                                        rows={3}
+                                        id="child-sector-description-am"
+                                        placeholder="የዘርፉ መግለጫ"
+                                        value={descriptionAm}
+                                        className="w-full border border-gray-300 px-4 py-3 rounded-md focus:ring focus:ring-primary focus:border-transparent transition-all duration-200 outline-none"
+                                        onChange={(val) => setDescriptionAm(val)}
                                     />
                                 </div>
 

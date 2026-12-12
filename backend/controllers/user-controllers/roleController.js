@@ -35,11 +35,18 @@ const ROLE_INCLUDE = [
   { model: Role, as: "copiedFrom", attributes: ["role_id", "name"] },
 ];
 
-/** Roles the request can see: global ones plus its sector's (central with no sector chosen: all). */
+/**
+ * Roles the request can see: global ones plus its sector's (central with no sector chosen: all).
+ * Sector users never see the central-only roles: central_admin, and integration_client (the
+ * ministry-wide reporting API account for the Plan Management System).
+ */
+const CENTRAL_ONLY_ROLES = ["central_admin", "integration_client"];
 const visibleWhere = (req) => {
   const { isCentral, sectorId } = req.scope;
   if (isCentral && !sectorId) return {};
-  return { [Op.or]: [{ sector_node_id: null }, { sector_node_id: sectorId }] };
+  const mine = { [Op.or]: [{ sector_node_id: null }, { sector_node_id: sectorId }] };
+  if (isCentral) return mine;
+  return { [Op.and]: [mine, { [Op.not]: { name: CENTRAL_ONLY_ROLES, sector_node_id: null } }] };
 };
 
 /** Can this request change the role? Global: central only. Sector role: its sector (or central). */
