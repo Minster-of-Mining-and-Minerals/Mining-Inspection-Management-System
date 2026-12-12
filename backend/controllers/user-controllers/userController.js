@@ -447,38 +447,46 @@ const getUsers = async (req, res) => {
     }
 
     // ====== Fetch users with associations and count ======
+    const userListInclude = [
+      // Current team (a person is in at most one team at a time)
+      {
+        model: TeamMember,
+        as: "teamMemberships",
+        required: false,
+        where: { left_on: null },
+        attributes: ["team_member_id", "role", "joined_on"],
+        include: [{ model: Team, as: "team", attributes: ["team_id", "name", "code"] }],
+      },
+      {
+        model: UserType,
+        as: "userType",
+        attributes: ["user_type_id", "name"],
+      },
+      {
+        model: SectorNode,
+        as: "sectorNode",
+        attributes: ["sector_node_id", "name"],
+      },
+      {
+        model: SectorNode,
+        as: "department",
+        attributes: ["sector_node_id", "name"],
+      },
+    ];
+
+    // How many match the other filters, active and inactive (for the Status buttons)
+    const { is_active: _status, ...withoutStatus } = whereClause;
+    const countWith = (active) =>
+      User.count({ where: { ...withoutStatus, is_active: active }, include: userListInclude, distinct: true, col: "user_id" });
+    const [activeCount, inactiveCount] = await Promise.all([countWith(true), countWith(false)]);
+
     const { count, rows: users } = await User.findAndCountAll({
       where: whereClause,
       // Never send password hashes or one-time codes to the browser
       attributes: { exclude: ["password", "otp", "otp_expiry"] },
       subQuery: false, // Required when filtering by associated models with limit/offset
       distinct: true,
-      include: [
-        // Current team (a person is in at most one team at a time)
-        {
-          model: TeamMember,
-          as: "teamMemberships",
-          required: false,
-          where: { left_on: null },
-          attributes: ["team_member_id", "role", "joined_on"],
-          include: [{ model: Team, as: "team", attributes: ["team_id", "name", "code"] }],
-        },
-        {
-          model: UserType,
-          as: "userType",
-          attributes: ["user_type_id", "name"],
-        },
-        {
-          model: SectorNode,
-          as: "sectorNode",
-          attributes: ["sector_node_id", "name"],
-        },
-        {
-          model: SectorNode,
-          as: "department",
-          attributes: ["sector_node_id", "name"],
-        },
-      ],
+      include: userListInclude,
       order: [["created_at", "DESC"]],
       limit: limitInt,
       offset: offset,
@@ -499,6 +507,7 @@ const getUsers = async (req, res) => {
         totalPages: Math.ceil(count / limitInt),
         currentPage: parseInt(page),
         itemsPerPage: limitInt,
+        status_counts: { all: activeCount + inactiveCount, active: activeCount, inactive: inactiveCount },
       },
     });
   } catch (error) {

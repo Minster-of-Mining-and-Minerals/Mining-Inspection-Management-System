@@ -3,6 +3,8 @@ export interface PaginationMeta {
   totalPages: number;
   currentPage: number;
   itemsPerPage: number;
+  /** Lists with a Status filter: how many match the other filters */
+  status_counts?: { all: number; active: number; inactive: number };
 }
 
 export interface PaginatedResponse<T> {

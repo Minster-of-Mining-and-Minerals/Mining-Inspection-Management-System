@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "react-toastify";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSectorFilter } from "@/components/common/SectorFilter";
 
 const getColumns = (
@@ -143,7 +143,19 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
         (type: any) => type.name === "internal"
     )?.user_type_id;
     const searchParams = useSearchParams();
+    const router = useRouter();
+    const pathname = usePathname();
     const searchQuery = searchParams.get("search") || "";
+    // Status (all / active / inactive): in the page address, so it survives a refresh or a shared link
+    const statusParam = searchParams.get("status");
+    const statusFilter = statusParam === "active" || statusParam === "inactive" ? statusParam : "all";
+    const setStatusFilter = (next: string) => {
+        const params = new URLSearchParams(searchParams.toString());
+        if (next === "all") params.delete("status");
+        else params.set("status", next);
+        params.set("page", "1");
+        router.push(`${pathname}?${params.toString()}`);
+    };
 
     // Pagination states
     const [pageIndex, setPageIndex] = useState(0);
@@ -159,16 +171,17 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
         page: pageIndex + 1,
         limit: pageSize,
         search: searchQuery,
+        ...(statusFilter !== "all" && { is_active: statusFilter === "active" }),
     });
 
     const users = response?.data ?? [];
     const totalPages = response?.meta?.totalPages ?? 0;
     const [exportUsers, { isLoading: exportLoading }] = useExportUsersMutation();
 
-    // Reset page index when search changes
+    // Back to the first page when the search or the status changes
     useEffect(() => {
         setPageIndex(0);
-    }, [searchQuery]);
+    }, [searchQuery, statusFilter]);
 
     const [isModalOpen, setModalOpen] = useState(false);
     const [editUserId, setEditUserId] = useState<string | null>(null);
@@ -196,26 +209,45 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
         setPageSize(size);
     };
 
-    // Filters
-    const [statusFilter, setStatusFilter] = useState("");
-    // Central admin: one sector or all
-    const sectorField = useSectorFilter().field;
+    // Filters, always visible: sector (central admin) and status, counted on the server
+    const sector = useSectorFilter();
+    const sectorField = sector.field;
+    const counts = response?.meta?.status_counts;
 
     const filters: FilterField[] = [
         ...(sectorField ? [sectorField] : []),
         {
             key: "status",
             label: "Status",
-            type: "multiselect",
-            placeholder: "Select status",
+            type: "segmented",
+            inline: true,
             value: statusFilter,
+            defaultValue: "all",
             onChange: setStatusFilter,
             options: [
-                { label: "Active", value: "active" },
-                { label: "Inactive", value: "inactive" },
+                { label: "All", value: "all", count: counts?.all },
+                { label: "Active", value: "active", count: counts?.active },
+                { label: "Inactive", value: "inactive", count: counts?.inactive },
             ],
         },
     ];
+
+    // "Showing 4 active users in GIE"
+    const total = response?.meta?.totalItems;
+    const sectorName = sector.filtering ? sector.options.find((o) => o.value === sector.value)?.label : null;
+    const summary =
+        total === undefined ? null : (
+            <>
+                Showing <b>{total}</b>
+                {statusFilter !== "all" && ` ${statusFilter}`} user{total === 1 ? "" : "s"}
+                {sectorName && (
+                    <>
+                        {" "}in <b>{sectorName}</b>
+                    </>
+                )}
+                {searchQuery && <> matching “{searchQuery}”</>}
+            </>
+        );
 
     // Actions
     const actions: ActionButton[] = [
@@ -252,12 +284,8 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
         },
     ];
 
-    // Apply filters locally (optional, ideally these should also be server-side)
-    const filteredData = users.filter((role) => {
-        if (statusFilter === "active") return role.is_active === true;
-        if (statusFilter === "inactive") return role.is_active === false;
-        return true;
-    });
+    // Status is filtered on the server (all pages, not just this one)
+    const filteredData = users;
 
     return (
         <>
@@ -266,6 +294,8 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
                 sideActions={sideActions}
                 filters={filters}
                 filterColumnsPerRow={1}
+                summary={summary}
+                showClearFilters={false}
             >
                 <DataTable
                     columns={getColumns(

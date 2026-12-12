@@ -20,11 +20,17 @@ export interface ActionButton {
 export interface FilterField {
   key: string;
   label: string;
-  type: "text" | "select" | "multiselect" | "date" | "daterange";
+  /** sector: the grouped sector list; segmented: a row of buttons (e.g. All / Active / Inactive) */
+  type: "text" | "select" | "multiselect" | "date" | "daterange" | "sector" | "segmented";
   placeholder?: string;
-  options?: Array<{ label: string; value: string }>;
+  /** count: shown on a segmented button */
+  options?: Array<{ label: string; value: string; count?: number }>;
   value?: any;
   onChange: (value: any) => void;
+  /** Shown in the filter row next to the search, not inside the "Filters" button */
+  inline?: boolean;
+  /** The "no filter" value; "Clear filters" sets it back */
+  defaultValue?: any;
 }
 
 export interface PageLayoutProps {
@@ -35,6 +41,10 @@ export interface PageLayoutProps {
   sideActions?: ActionButton[];
   children?: ReactNode;
   filterColumnsPerRow?: number;
+  /** A line under the filters, e.g. "Showing 4 active users in GIE" */
+  summary?: ReactNode;
+  /** Show "Clear filters" when a sector or status filter is on (default true) */
+  showClearFilters?: boolean;
   showToggleHierarchyNode?: boolean;
   toggleHierarchyNode?: boolean;
   setToggleHierarchyNode?;

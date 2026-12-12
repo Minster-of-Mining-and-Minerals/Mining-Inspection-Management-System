@@ -99,7 +99,12 @@ export default function RoleList() {
   };
 
   // Filters
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilterState] = useState("all");
+  const setStatusFilter = (next: string) => {
+    setStatusFilterState(next);
+    setPageIndex(0);
+  };
+  const activeRoles = data.filter((r) => r.is_active === true).length;
   // Central admin: global roles plus one sector's own roles, or every sector's
   const sectorField = useSectorFilter().field;
 
@@ -108,13 +113,15 @@ export default function RoleList() {
     {
       key: "status",
       label: "Status",
-      type: "multiselect",
-      placeholder: "Select status",
+      type: "segmented",
+      inline: true,
       value: statusFilter,
+      defaultValue: "all",
       onChange: setStatusFilter,
       options: [
-        { label: "Active", value: "active" },
-        { label: "Inactive", value: "inactive" },
+        { label: "All", value: "all", count: data.length },
+        { label: "Active", value: "active", count: activeRoles },
+        { label: "Inactive", value: "inactive", count: data.length - activeRoles },
       ],
     },
   ];

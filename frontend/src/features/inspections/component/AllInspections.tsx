@@ -120,7 +120,7 @@ export default function AllInspections() {
           <h1 className="text-2xl font-bold text-primary">Inspections</h1>
           <p className="text-sm text-slate-500">Every inspection task and its result. Open one to see its answers, photos, location and history.</p>
         </div>
-        <SectorFilter className="hidden h-10 lg:block" />
+        <SectorFilter className="hidden h-10 lg:inline-flex" />
         <ExportMenu query={exportQuery} />
         <OpenedForUpdateButton />
       </div>
