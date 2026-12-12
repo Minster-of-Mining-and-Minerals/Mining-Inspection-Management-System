@@ -98,11 +98,11 @@ The first time you sign in, you must replace the temporary password with your ow
 
 ### 2.3 If you forget your password
 
-1. On the Sign in page, tap **Forgot password?** (④ in Figure 1).
-2. Type your email address and tap **Send code**. A **6-digit code** is sent to your email.
-3. Type the code and tap **Verify code**. If no email arrives, check the spam folder or tap **Resend**.
-4. Type a new password (at least 8 characters) twice and tap **Reset password**.
-5. Sign in with the new password.
+Only your administrator can reset your password.
+
+1. Contact your administrator. Tell them your **name** and the **email** you sign in with.
+2. They give you a **temporary password**.
+3. Sign in with it, then set your own new password (section 2.2).
 
 ---
 
@@ -538,7 +538,7 @@ Good to know:
 
 | Problem or message | What to do |
 |---|---|
-| **Cannot sign in** | Check the email address and password (passwords are case-sensitive). Use **Forgot password?** (section 2.3). If it still fails, contact your administrator. |
+| **Cannot sign in** | Check the email address and password (passwords are case-sensitive). If you forgot your password, contact your administrator (section 2.3). |
 | **"Password must be at least 8 characters"** / **"Passwords don't match"** | Type a longer password, and type exactly the same password in both fields. |
 | **"Invalid or expired OTP"** | The code is wrong or too old. Tap **Resend** and use the new code from your email. |
 | **No tasks in My Tasks** / *"You are not in an inspection team yet"* | Ask your administrator to add you to a team. New tasks appear when a schedule starts a new round. |
