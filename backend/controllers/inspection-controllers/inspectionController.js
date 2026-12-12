@@ -30,6 +30,7 @@ const notify = require("../../services/inspectionNotifications");
 const exporter = require("../../services/inspectionExport");
 const { placeOf } = require("../../services/placeService");
 const { isComputer, phoneRequiredToSubmit } = require("../../utils/device");
+const { activePeriodSql } = require("../../utils/activePeriod");
 const openings = require("../../services/sectionOpeningService");
 
 const LIST_INCLUDE = [
@@ -82,7 +83,8 @@ const listWhere = async (req, q, ignore = []) => {
     const f = ignore.includes("status") ? null : STATUS_FILTERS[q.status];
     if (f) Object.assign(where, typeof f === "function" ? f() : f);
     // Dashboard drill-down: form, inspector, license type, region, and a date range
-    // on the submission day (date_field=submitted, the default) or the round day (date_field=assigned)
+    // on the submission day (date_field=submitted, the default), the round day (date_field=assigned),
+    // or open during those days, as the dashboard counts them (date_field=active)
     if (q.form_id && isUuid(q.form_id)) where.form_id = q.form_id;
     if (q.submitted_by && isUuid(q.submitted_by)) where.submitted_by = q.submitted_by;
     const and = [];
@@ -106,7 +108,9 @@ const listWhere = async (req, q, ignore = []) => {
       and.push(literal(`EXISTS (SELECT 1 FROM section_opening_items it WHERE it.inspection_id = "Inspection"."inspection_id" AND it.status = 'done')`));
     }
     const dayCol = q.date_field === "assigned" ? null : "submitted_at";
-    for (const [param, op] of [
+    const activeDay = (d) => (DAY.test(d || "") ? `'${d}'` : null);
+    if (q.date_field === "active") and.push(...activePeriodSql('"Inspection"', activeDay(q.from), activeDay(q.to)).map((s) => literal(s)));
+    else for (const [param, op] of [
       ["from", ">="],
       ["to", "<="],
     ]) {

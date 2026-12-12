@@ -2,7 +2,7 @@
 
 /**
  * The director's dashboard: one set of filters for everything below it.
- *   Workload  — tasks whose round opened in the period: due, submitted, overdue
+ *   Workload  — tasks open during the period (whenever their round started): due, submitted, overdue
  *   Results   — inspections submitted in the period: on time, scores, answers, regions, companies
  *   Map       — where they were submitted
  * Central users looking at all sectors also get the headline numbers per sector.
@@ -77,6 +77,8 @@ export default function DirectorDashboard() {
 function Body({ data, base }: { data: Analytics; base: MapFilters }) {
   const router = useRouter();
   const go = (extra: Record<string, string | undefined>) => listLink(base, extra);
+  // The workload numbers: the same inspections, i.e. open during the period (whoever submitted them)
+  const goOpen = (extra: Record<string, string | undefined>) => listLink(base, { submitted_by: undefined, ...extra, date_field: "active" });
   const w = data.workload;
   const r = data.results;
   const p = data.previous;
@@ -86,13 +88,13 @@ function Body({ data, base }: { data: Analytics; base: MapFilters }) {
     <>
       {/* Headline numbers */}
       <section aria-label="Headline numbers" className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-        <Kpi label="Completed" value={pct(ratio(w.submitted, w.due))} note={`${w.submitted} of ${w.due} submitted`} bar={ratio(w.submitted, w.due)} href={go({ status: "submitted", date_field: "assigned" })} />
-        <Kpi label="Overdue now" value={w.overdue} note={w.overdue ? "past due, not submitted" : "none"} alert={w.overdue > 0} href={go({ status: "overdue", date_field: "assigned" })} />
+        <Kpi label="Completed" value={pct(ratio(w.submitted, w.due))} note={`${w.submitted} of ${w.due} submitted`} bar={ratio(w.submitted, w.due)} href={goOpen({ status: "submitted" })} />
+        <Kpi label="Overdue now" value={w.overdue} note={w.overdue ? "past due, not submitted" : "none"} alert={w.overdue > 0} href={goOpen({ status: "overdue" })} />
         <Kpi
           label="In progress"
           value={w.in_progress}
           note={w.in_progress ? `started, not submitted${w.in_progress_overdue ? ` · ${w.in_progress_overdue} overdue` : ""}` : "none started yet"}
-          href={go({ status: "in_progress", date_field: "assigned" })}
+          href={goOpen({ status: "in_progress" })}
         />
         <Kpi label="Submitted" value={r.submitted} note={prevLabel ?? "in the period"} delta={p ? r.submitted - p.submitted : undefined} href={go({ status: "submitted" })} />
         <Kpi label="On time" value={pct(ratio(r.on_time, r.submitted))} note={`${r.late} late — see them`} delta={p ? pctDelta(ratio(r.on_time, r.submitted), ratio(p.on_time, p.submitted)) : undefined} unit="pts" href={go({ status: "late" })} />
@@ -119,9 +121,9 @@ function Body({ data, base }: { data: Analytics; base: MapFilters }) {
           inProgress={w.in_progress}
           pending={Math.max(0, w.due - w.submitted - w.in_progress)}
           links={{
-            completed: go({ status: "submitted", date_field: "assigned" }),
-            inProgress: go({ status: "in_progress", date_field: "assigned" }),
-            pending: go({ status: "todo", date_field: "assigned" }),
+            completed: goOpen({ status: "submitted" }),
+            inProgress: goOpen({ status: "in_progress" }),
+            pending: goOpen({ status: "todo" }),
           }}
         />
         <ChartCard
@@ -158,7 +160,7 @@ function Body({ data, base }: { data: Analytics; base: MapFilters }) {
             <h2 id="teams-title" className="font-semibold text-slate-900">
               Team performance
             </h2>
-            <p className="text-xs text-slate-500">Assigned, remaining and overdue: tasks given to the team in the period. On time: inspections the team submitted in the period.</p>
+            <p className="text-xs text-slate-500">Assigned, remaining and overdue: the team’s tasks open during the period. On time: inspections the team submitted in the period.</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-sm">
@@ -179,11 +181,11 @@ function Body({ data, base }: { data: Analytics; base: MapFilters }) {
                     <tr key={t.team_id ?? "none"}>
                       <td className="px-4 py-2 font-medium">
                         {t.team_id ? (
-                          <Link href={go({ team_id: t.team_id, date_field: "assigned" })} className="text-primary hover:underline">
+                          <Link href={goOpen({ team_id: t.team_id })} className="text-primary hover:underline">
                             {t.team}
                           </Link>
                         ) : (
-                          <Link href={go({ status: "no_team", date_field: "assigned" })} className="text-amber-700 hover:underline">
+                          <Link href={goOpen({ status: "no_team" })} className="text-amber-700 hover:underline">
                             {t.team}
                           </Link>
                         )}
@@ -199,7 +201,7 @@ function Body({ data, base }: { data: Analytics; base: MapFilters }) {
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {t.due - t.submitted > 0 ? (
-                          <Link href={go(t.team_id ? { team_id: t.team_id, status: "open", date_field: "assigned" } : { status: "no_team", date_field: "assigned" })} className="font-semibold text-slate-900 hover:underline">
+                          <Link href={goOpen(t.team_id ? { team_id: t.team_id, status: "open" } : { status: "no_team" })} className="font-semibold text-slate-900 hover:underline">
                             {t.due - t.submitted}
                           </Link>
                         ) : (
@@ -208,7 +210,7 @@ function Body({ data, base }: { data: Analytics; base: MapFilters }) {
                       </td>
                       <td className={`px-3 py-2 text-right tabular-nums ${t.overdue ? "font-semibold text-red-700" : ""}`}>
                         {t.overdue && t.team_id ? (
-                          <Link href={go({ team_id: t.team_id, status: "overdue", date_field: "assigned" })} className="hover:underline">
+                          <Link href={goOpen({ team_id: t.team_id, status: "overdue" })} className="hover:underline">
                             {t.overdue}
                           </Link>
                         ) : (
@@ -401,7 +403,7 @@ function RoundStatus({ completed, inProgress, pending, links }: { completed: num
       <h2 id="round-title" className="font-semibold text-slate-900">
         Inspection status
       </h2>
-      <p className="text-xs text-slate-500">Inspections given out in the period</p>
+      <p className="text-xs text-slate-500">Inspections open during the period</p>
       {total ? (
         <>
           <div className="relative mx-auto mt-2 h-48 w-48">

@@ -4,7 +4,7 @@
  *   GET /api/dashboard/analytics?from=&to=&team_id=&submitted_by=&form_id=&schedule_id=&company_id=&license_type=&region_id=
  *
  * Two kinds of numbers, both for the chosen period:
- *   - workload: tasks whose round opened in the period (due, submitted, overdue, completion)
+ *   - workload: tasks open during the period, whenever their round started (utils/activePeriod.js)
  *   - results:  inspections submitted in the period (on time, scores, answers, regions, companies)
  * Results are compared with the period of the same length just before.
  *
@@ -18,6 +18,7 @@ const { scopeSql } = require("../../services/sectorScope");
 const { byNaturalName } = require("../../utils/naturalOrder");
 const { visibleStructure } = require("../../utils/formAnswers");
 const { statusOptionsFor, questionText } = require("../../utils/formDefinition");
+const { activePeriodSql } = require("../../utils/activePeriod");
 
 /** Free space where inspection files are kept (large videos fill a disk quickly). */
 const storageSpace = () => {
@@ -110,10 +111,8 @@ const getAnalytics = async (req, res) => {
     const { where, r } = commonFilters(query, req);
     const by = query.submitted_by && isUuid(query.submitted_by) ? query.submitted_by : null;
 
-    // ---- workload: tasks whose round opened in the period ----
-    const taskWhere = [...where];
-    if (from) taskWhere.push("i.occurrence_date >= :from");
-    if (to) taskWhere.push("i.occurrence_date <= :to");
+    // ---- workload: tasks open during the period ----
+    const taskWhere = [...where, ...activePeriodSql("i", from && ":from", to && ":to")];
     const tw = taskWhere.length ? `WHERE ${taskWhere.join(" AND ")}` : "";
 
     // ---- results: inspections submitted in the period (optionally a previous period) ----
