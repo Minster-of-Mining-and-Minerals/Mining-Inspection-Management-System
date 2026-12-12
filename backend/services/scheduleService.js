@@ -36,7 +36,7 @@ const coveredLicenses = async (schedule, transaction) => {
     sql = `${base} WHERE l.status = 'active' AND l.license_type = :type`;
   } else {
     sql = `${base} WHERE l.status = 'active' AND EXISTS (
-             SELECT 1 FROM form_assignments a WHERE a.form_id = :form AND (
+             SELECT 1 FROM form_assignments a WHERE a.form_id = :form AND a.sector_node_id = l.sector_node_id AND (
                   a.target_type = 'all'
                OR (a.target_type = 'license_type' AND a.license_type = l.license_type)
                OR (a.target_type = 'company' AND a.company_id = l.company_id)

@@ -157,8 +157,40 @@ export interface FormVersionEditEntry {
   editor?: { user_id: string; full_name: string } | null;
 }
 
+export interface SectorRef {
+  sector_node_id: string;
+  name: string;
+  name_am?: string | null;
+}
+
+/** Where a sector's copy of a ministry checklist came from */
+export interface CopiedFrom {
+  form_id: string | null;
+  name: string;
+  name_am: string | null;
+  /** The ministry version the copy was made from */
+  version_number: number | null;
+  /** The ministry checklist's current version */
+  latest_version_number: number | null;
+  /** The original can be opened (still shared with this sector) */
+  can_open: boolean;
+  /** The ministry has published a newer version since the copy was made */
+  update_available: boolean;
+}
+
 export interface FormListItem {
   form_id: string;
+  sector_node_id: string;
+  /** Owner: a sector, or the Central Admin for a ministry checklist */
+  sector?: SectorRef | null;
+  /** Made by the central admin and shared with chosen sectors */
+  is_ministry: boolean;
+  /** This user may change it (a ministry checklist: central admin only) */
+  can_change: boolean;
+  /** Ministry checklists: how many sectors it is shared with (central admin only) */
+  share_count?: number;
+  copied_from_form_id?: string | null;
+  copied_from_name?: string | null;
   code: string | null;
   name: string;
   name_am: string | null;
@@ -174,6 +206,11 @@ export interface FormDetail extends Omit<FormListItem, "published" | "draft" | "
   published: FormVersionFull | null;
   draft: FormVersionFull | null;
   versions: FormVersionMeta[];
+  /** Ministry checklists: the sectors it is shared with (central admin only) */
+  shared_with: SectorRef[];
+  copied_from: CopiedFrom | null;
+  /** Whether it can be deleted (never used, not shared), and if not, why */
+  delete_check: { can_delete: boolean; reason: string | null; schedules: number; inspections: number; shares: number };
 }
 
 export type AssignmentTarget = "all" | "license_type" | "company" | "license";
@@ -186,6 +223,8 @@ export interface FormAssignment {
   company_id: string | null;
   license_id: string | null;
   description: string;
+  sector_node_id: string;
+  sector?: { sector_node_id: string; name: string } | null;
   created_at: string;
 }
 

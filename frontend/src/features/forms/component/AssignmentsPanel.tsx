@@ -9,6 +9,7 @@ import { SearchableSelect, SelectOption } from "@/components/ui/searchable-selec
 import { useAddFormAssignmentMutation, useGetFormAssignmentsQuery, useRemoveFormAssignmentMutation } from "@/redux/api/formApi";
 import { useGetCompaniesQuery, useGetLicensesQuery } from "@/redux/api/companyApi";
 import type { AssignmentTarget, LicenseTypeKey } from "@/redux/types/form";
+import { useSectorFilter } from "@/components/common/SectorFilter";
 
 const TARGETS: { value: AssignmentTarget; label: string }[] = [
   { value: "all", label: "All licenses" },
@@ -18,7 +19,22 @@ const TARGETS: { value: AssignmentTarget; label: string }[] = [
 ];
 
 /** Who a form is for: all licenses, a license type, a company or one license. */
-export function AssignmentsPanel({ formId, canAssign, hasPublished }: { formId: string; canAssign: boolean; hasPublished: boolean }) {
+export function AssignmentsPanel({
+  formId,
+  canAssign: mayAssign,
+  hasPublished,
+  isMinistry = false,
+}: {
+  formId: string;
+  canAssign: boolean;
+  hasPublished: boolean;
+  /** A ministry checklist: each sector assigns it to its own licenses */
+  isMinistry?: boolean;
+}) {
+  const { isCentral, filtering } = useSectorFilter();
+  // A central admin looking at all sectors: assignments of every sector, each named
+  const allSectors = isCentral && !filtering;
+  const canAssign = mayAssign && !(isMinistry && allSectors);
   const { data, isLoading } = useGetFormAssignmentsQuery(formId);
   const [add, { isLoading: adding }] = useAddFormAssignmentMutation();
   const [remove] = useRemoveFormAssignmentMutation();
@@ -58,6 +74,12 @@ export function AssignmentsPanel({ formId, canAssign, hasPublished }: { formId: 
           This checklist has no published version yet, so it can’t be scheduled until it is published.
         </p>
       )}
+      {isMinistry && allSectors && mayAssign && (
+        <p className="rounded-lg bg-indigo-50 px-4 py-2 text-sm text-indigo-900">
+          Each sector assigns this ministry checklist to its own licenses. To add or remove licenses for a sector, choose it in the sector switcher at the
+          top of the Checklists page.
+        </p>
+      )}
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
           <div>
@@ -72,7 +94,10 @@ export function AssignmentsPanel({ formId, canAssign, hasPublished }: { formId: 
           <ul className="divide-y">
             {data.data.map((a) => (
               <li key={a.assignment_id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                <span className="flex-1">{a.description}</span>
+                <span className="flex-1">
+                  {allSectors && a.sector && <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{a.sector.name}</span>}
+                  {a.description}
+                </span>
                 {canAssign && (
                   <Button
                     variant="ghost"

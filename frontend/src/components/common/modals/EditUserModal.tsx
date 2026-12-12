@@ -279,24 +279,38 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ userId, userType, 
             </div>
 
             {/* Status */}
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 md:col-span-2">
-              <div>
-                <p className="text-sm font-semibold text-slate-800">Active account</p>
-                <p className="text-xs text-slate-500">Inactive users cannot sign in.</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={form.isActive}
-                aria-label="Active account"
-                onClick={() => set("isActive", !form.isActive)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${form.isActive ? "bg-primary" : "bg-slate-300"}`}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.isActive}
+              aria-label="Active account"
+              onClick={() => set("isActive", !form.isActive)}
+              className={`flex w-full items-center gap-4 rounded-lg border px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary md:col-span-2 ${
+                form.isActive ? "border-green-200 bg-green-50 hover:bg-green-100/70" : "border-red-200 bg-red-50 hover:bg-red-100/70"
+              }`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                  Account status
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${form.isActive ? "bg-green-600 text-white" : "bg-red-600 text-white"}`}
+                  >
+                    {form.isActive ? "Active" : "Inactive"}
+                  </span>
+                </span>
+                <span className="mt-0.5 block text-xs text-slate-600">
+                  {form.isActive ? "This user can sign in. Turn off to block sign-in." : "This user cannot sign in. Turn on to allow sign-in again."}
+                </span>
+              </span>
+              <span
+                aria-hidden
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${form.isActive ? "bg-green-600" : "bg-slate-300"}`}
               >
                 <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${form.isActive ? "translate-x-[22px]" : "translate-x-0.5"}`}
+                  className={`absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow-md transition-transform duration-200 ${form.isActive ? "translate-x-5" : "translate-x-0"}`}
                 />
-              </button>
-            </div>
+              </span>
+            </button>
           </div>
         )}
 

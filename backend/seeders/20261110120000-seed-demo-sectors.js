@@ -227,7 +227,7 @@ module.exports = {
             { form_id: form.form_id, version_number: 1, status: "published", definition, change_note: "Sample form for testing.", published_at: new Date(), published_by: adminId, created_by: adminId },
             { transaction: t },
           );
-          await FormAssignment.create({ form_id: form.form_id, target_type: "all", created_by: adminId }, { transaction: t });
+          await FormAssignment.create({ form_id: form.form_id, ...sector, target_type: "all", created_by: adminId }, { transaction: t });
         }
 
         /* ---------- weekly schedule, opening today's weekday ---------- */

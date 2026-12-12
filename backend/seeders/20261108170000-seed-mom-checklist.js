@@ -7,13 +7,15 @@
 const { v4: uuidv4 } = require("uuid");
 const mom = require("../data/forms/mom-field-monitoring-checklist");
 const { validateDefinition } = require("../utils/formDefinition");
-// Belongs to Ministry of Mines
-const { MOM_SECTOR_ID } = require("../utils/sectorConstants");
+// A ministry checklist (Central Admin), shared with and used by Ministry of Mines
+// (migration 20261212100000-shared-checklists moved the existing one there)
+const { MOM_SECTOR_ID, ROOT_SECTOR_ID } = require("../utils/sectorConstants");
 
 module.exports = {
   async up(queryInterface, Sequelize) {
-    const existing = await queryInterface.sequelize.query(`SELECT form_id FROM forms WHERE code = :code AND sector_node_id = :sector`, {
-      replacements: { code: mom.code, sector: MOM_SECTOR_ID },
+    // Look in both places so a database from before the move never gets a second copy
+    const existing = await queryInterface.sequelize.query(`SELECT form_id FROM forms WHERE code = :code AND sector_node_id IN (:sectors)`, {
+      replacements: { code: mom.code, sectors: [MOM_SECTOR_ID, ROOT_SECTOR_ID] },
       type: Sequelize.QueryTypes.SELECT,
     });
     if (existing.length) {
@@ -30,7 +32,7 @@ module.exports = {
     try {
       await queryInterface.bulkInsert(
         "forms",
-        [{ form_id: formId, sector_node_id: MOM_SECTOR_ID, code: mom.code, name: mom.name, name_am: mom.name_am, description: mom.description, is_active: true, created_at: now, updated_at: now }],
+        [{ form_id: formId, sector_node_id: ROOT_SECTOR_ID, code: mom.code, name: mom.name, name_am: mom.name_am, description: mom.description, is_active: true, created_at: now, updated_at: now }],
         { transaction },
       );
       await queryInterface.sequelize.query(
@@ -48,12 +50,17 @@ module.exports = {
         },
       );
       await queryInterface.bulkInsert(
+        "form_shares",
+        [{ share_id: uuidv4(), form_id: formId, sector_node_id: MOM_SECTOR_ID, created_at: now, updated_at: now }],
+        { transaction },
+      );
+      await queryInterface.bulkInsert(
         "form_assignments",
-        [{ assignment_id: uuidv4(), form_id: formId, target_type: "all", created_at: now }],
+        [{ assignment_id: uuidv4(), form_id: formId, sector_node_id: MOM_SECTOR_ID, target_type: "all", created_at: now }],
         { transaction },
       );
       await transaction.commit();
-      console.log(`Form ${mom.code} created (version 1, published, assigned to all licenses).`);
+      console.log(`Form ${mom.code} created (ministry checklist, version 1, published, shared with Ministry of Mines for all its licenses).`);
     } catch (error) {
       await transaction.rollback();
       throw error;

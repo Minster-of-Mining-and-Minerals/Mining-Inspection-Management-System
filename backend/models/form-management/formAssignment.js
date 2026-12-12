@@ -14,6 +14,7 @@ module.exports = (sequelize, DataTypes) => {
       FormAssignment.belongsTo(models.Form, { foreignKey: "form_id", as: "form" });
       FormAssignment.belongsTo(models.Company, { foreignKey: "company_id", as: "company" });
       FormAssignment.belongsTo(models.CompanyLicense, { foreignKey: "license_id", as: "license" });
+      FormAssignment.belongsTo(models.SectorNode, { foreignKey: "sector_node_id", as: "sector" });
     }
   }
 
@@ -23,6 +24,8 @@ module.exports = (sequelize, DataTypes) => {
     {
       assignment_id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
       form_id: { type: DataTypes.UUID, allowNull: false },
+      // The sector whose licenses this is for (a ministry checklist is assigned per sector)
+      sector_node_id: { type: DataTypes.UUID, allowNull: false },
       target_type: { type: DataTypes.STRING(20), allowNull: false, validate: { isIn: [FormAssignment.TARGETS] } },
       license_type: { type: DataTypes.STRING(20), allowNull: true },
       company_id: { type: DataTypes.UUID, allowNull: true },

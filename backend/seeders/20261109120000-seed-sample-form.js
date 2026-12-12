@@ -20,6 +20,16 @@ module.exports = {
       console.log(`Form ${sample.code} already exists; left unchanged.`);
       return;
     }
+    // Seeders run on every start: once the sector is in real use, a sample that is missing was
+    // deleted on purpose, so don't bring it back
+    const [{ n: inUse }] = await queryInterface.sequelize.query(`SELECT COUNT(*)::int AS n FROM inspections WHERE sector_node_id = :sector`, {
+      replacements: { sector: MOM_SECTOR_ID },
+      type: Sequelize.QueryTypes.SELECT,
+    });
+    if (inUse) {
+      console.log(`Form ${sample.code} not added: the sector already has inspections (it was deleted, or isn't wanted).`);
+      return;
+    }
 
     const { value, errors } = validateDefinition(sample.definition, { forPublish: true });
     if (errors.length) throw new Error(`The sample form definition is invalid:\n${errors.join("\n")}`);
@@ -38,7 +48,7 @@ module.exports = {
          VALUES (:id, :form, 1, 'published', CAST(:definition AS JSONB), :note, :now, :now, :now)`,
         { replacements: { id: uuidv4(), form: formId, definition: JSON.stringify(value), note: "Sample form for testing.", now }, transaction },
       );
-      await queryInterface.bulkInsert("form_assignments", [{ assignment_id: uuidv4(), form_id: formId, target_type: "all", created_at: now }], { transaction });
+      await queryInterface.bulkInsert("form_assignments", [{ assignment_id: uuidv4(), form_id: formId, sector_node_id: MOM_SECTOR_ID, target_type: "all", created_at: now }], { transaction });
       await transaction.commit();
       console.log(`Form ${sample.code} created (2 sections, 10 questions; version 1 published; applies to all licenses).`);
     } catch (error) {

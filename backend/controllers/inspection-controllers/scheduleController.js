@@ -3,6 +3,7 @@ const { validate: isUuid } = require("uuid");
 const { sequelize, InspectionSchedule, ScheduleLicense, Inspection, Form, FormVersion, CompanyLicense, Company } = require("../../models");
 const { coveredLicenses, generateForSchedule } = require("../../services/scheduleService");
 const { scopeWhere, findInScope } = require("../../services/sectorScope");
+const { findVisibleForm, sectorUsingForm } = require("../../services/formAccess");
 const { localToday, nextOccurrences, dueAtFor, lastOccurrenceOnOrBefore } = require("../../utils/scheduleDates");
 
 const fail = (res, status, message, extra) => res.status(status).json({ success: false, message, ...extra });
@@ -61,15 +62,24 @@ const describe = (s, statsRows = []) => {
   };
 };
 
-/** The checklist to schedule, if usable: { form } or { problem }. Only checklists of the request's sector. */
+/**
+ * The checklist to schedule, if usable: { form, sectorId } or { problem }.
+ * The sector's own checklists, or ministry checklists shared with it; sectorId is the sector the
+ * schedule belongs to (services/formAccess.js).
+ */
 const checkForm = async (formId, req) => {
   if (!isUuid(formId)) return { problem: "Choose a checklist." };
-  const form = await findInScope(Form, formId, req);
+  const form = await findVisibleForm(formId, req);
   if (!form) return { problem: "Checklist not found." };
   if (!form.is_active) return { problem: "This checklist is inactive. Activate it first." };
   const published = await FormVersion.count({ where: { form_id: formId, status: "published" } });
   if (!published) return { problem: "Publish the checklist before scheduling it." };
-  return { form };
+  try {
+    return { form, sectorId: await sectorUsingForm(req, form) };
+  } catch (e) {
+    if (e.status) return { problem: e.message };
+    throw e;
+  }
 };
 
 const setLicenses = async (scheduleId, sectorId, licenseIds, transaction) => {
@@ -145,9 +155,9 @@ const getScheduleById = async (req, res) => {
 const previewSchedule = async (req, res) => {
   try {
     const s = normalize(req.body);
-    const { form, problem } = await checkForm(s.form_id, req);
+    const { sectorId, problem } = await checkForm(s.form_id, req);
     if (problem) return fail(res, 400, problem);
-    const licenses = await coveredLicenses({ ...s, sector_node_id: form.sector_node_id, schedule_id: null });
+    const licenses = await coveredLicenses({ ...s, sector_node_id: sectorId, schedule_id: null });
     const today = localToday();
     const dates = nextOccurrences(s, lastOccurrenceOnOrBefore(s, today) ?? s.start_date, 5);
     return res.status(200).json({
@@ -169,7 +179,7 @@ const createSchedule = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const s = normalize(req.body);
-    const { form, problem } = await checkForm(s.form_id, req);
+    const { sectorId, problem } = await checkForm(s.form_id, req);
     if (problem) {
       await transaction.rollback();
       return fail(res, 400, problem);
@@ -177,7 +187,7 @@ const createSchedule = async (req, res) => {
     const schedule = await InspectionSchedule.create(
       {
         ...Object.fromEntries(SCHEDULE_FIELDS.map((k) => [k, s[k]])),
-        sector_node_id: form.sector_node_id,
+        sector_node_id: sectorId,
         status: "active",
         created_by: req.user.user_id,
       },
@@ -215,9 +225,9 @@ const updateSchedule = async (req, res) => {
         await transaction.rollback();
         return fail(res, 409, "This schedule already has tasks, so its checklist can't change. End it and create a new schedule.");
       }
-      const { form, problem } = await checkForm(req.body.form_id, req);
+      const { sectorId, problem } = await checkForm(req.body.form_id, req);
       // The schedule stays in its sector
-      const formProblem = problem || (form.sector_node_id !== schedule.sector_node_id ? "Checklist not found." : null);
+      const formProblem = problem || (sectorId !== schedule.sector_node_id ? "Checklist not found." : null);
       if (formProblem) {
         await transaction.rollback();
         return fail(res, 400, formProblem);

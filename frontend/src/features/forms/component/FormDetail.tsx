@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useBreadcrumbTitleEffect } from "@/hooks/useBreadcrumbTitleEffect";
 import { toast } from "sonner";
-import { ArrowLeft, ChevronDown, ChevronRight, Edit, FilePlus2, PencilLine, Power, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Edit, FilePlus2, Landmark, PencilLine, Power, Share2, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,13 +20,17 @@ import {
 import Loading01 from "@/features/template/component/Loading/Loading01";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
+  useCopyFormMutation,
   useCreateDraftMutation,
+  useDeleteFormMutation,
   useDiscardDraftMutation,
   useGetFormByIdQuery,
   useGetFormVersionQuery,
   useGetVersionEditsQuery,
   useUpdateFormMutation,
+  useUpdateFormSharesMutation,
 } from "@/redux/api/formApi";
+import { useSectorFilter } from "@/components/common/SectorFilter";
 import { FormDetail as FormDetailType, FormVersionMeta, VERSION_STATUS_LABEL } from "@/redux/types/form";
 import { formatDate } from "@/utils/date";
 import { EditMode, FormEditor } from "./FormEditor";
@@ -38,10 +43,13 @@ export default function FormDetail() {
   const { formId } = useParams<{ formId: string }>();
   const router = useRouter();
   const { check } = usePermissions();
-  const canEdit = check({ allPermissions: ["FORMS:UPDATE"] });
-  const canPublish = check({ allPermissions: ["FORMS:PUBLISH"] });
+  const mayEdit = check({ allPermissions: ["FORMS:UPDATE"] });
+  const mayPublish = check({ allPermissions: ["FORMS:PUBLISH"] });
   const canAssign = check({ allPermissions: ["FORMS:ASSIGN"] });
-  const canEditLive = check({ allPermissions: ["FORMS:EDIT_LIVE"] });
+  const mayEditLive = check({ allPermissions: ["FORMS:EDIT_LIVE"] });
+  const canCreate = check({ allPermissions: ["FORMS:CREATE"] });
+  const mayDelete = check({ allPermissions: ["FORMS:DELETE"] });
+  const { isCentral } = useSectorFilter();
 
   const { data: form, isLoading, isError } = useGetFormByIdQuery(formId, { skip: !formId });
   useBreadcrumbTitleEffect(form?.name, formId);
@@ -53,9 +61,19 @@ export default function FormDetail() {
   const [choosing, setChoosing] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [viewVersion, setViewVersion] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   if (isLoading) return <Loading01 />;
   if (isError || !form) return <div className="p-8 text-center text-red-600">Checklist not found.</div>;
+
+  // A ministry checklist is changed by the central admin only; sectors use it as it is or copy it
+  const canEdit = mayEdit && form.can_change;
+  const canPublish = mayPublish && form.can_change;
+  const canEditLive = mayEditLive && form.can_change;
+  // Sectors never see a Delete button on a ministry checklist (it isn't theirs)
+  const showDelete = mayDelete && form.can_change;
 
   // ---------- the editor takes over the page ----------
   if (editing) {
@@ -135,8 +153,8 @@ export default function FormDetail() {
             {!form.is_active && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-500">Inactive</span>}
           </div>
         </div>
-        {canEdit && (
-          <div className="flex gap-2">
+        {(canEdit || showDelete) && (
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               className="gap-2"
@@ -155,9 +173,71 @@ export default function FormDetail() {
             <Button variant="outline" className="gap-2" onClick={() => setEditingDetails(true)}>
               <Edit className="h-4 w-4" /> Name
             </Button>
+            {showDelete && (
+              <Button variant="outline" className="gap-2 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setDeleting(true)}>
+                <Trash2 className="h-4 w-4" /> Delete
+              </Button>
+            )}
           </div>
         )}
       </div>
+
+      {form.is_ministry && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm">
+          <Landmark className="h-5 w-5 shrink-0 text-indigo-700" />
+          <div className="mr-auto min-w-0 text-indigo-950">
+            {isCentral ? (
+              <>
+                <p className="font-semibold">Ministry checklist</p>
+                <p className="text-indigo-900/80">
+                  {form.shared_with.length
+                    ? `Shared with ${form.shared_with.map((s) => s.name).join(", ")}. They can use it as it is or make their own copy; only the central admin changes it.`
+                    : "Not shared with any sector yet."}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">From the ministry</p>
+                <p className="text-indigo-900/80">
+                  Only the central admin changes it. Use it as it is (Applies to, then Schedules), or make your own copy to change it for your sector.
+                </p>
+              </>
+            )}
+          </div>
+          {isCentral && mayEdit && (
+            <Button variant="outline" className="gap-2 bg-white" onClick={() => setSharing(true)}>
+              <Share2 className="h-4 w-4" /> Share with sectors
+            </Button>
+          )}
+          {!isCentral && canCreate && form.published && (
+            <Button variant="outline" className="gap-2 bg-white" onClick={() => setCopying(true)}>
+              <Copy className="h-4 w-4" /> Make a copy
+            </Button>
+          )}
+        </div>
+      )}
+
+      {form.copied_from && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-600">
+          <Copy className="h-4 w-4 shrink-0 text-slate-500" />
+          <span>
+            Copied from{" "}
+            {form.copied_from.can_open && form.copied_from.form_id ? (
+              <Link href={`/forms/${form.copied_from.form_id}`} className="font-medium text-primary hover:underline">
+                {form.copied_from.name}
+              </Link>
+            ) : (
+              <strong>{form.copied_from.name}</strong>
+            )}
+            {form.copied_from.version_number && ` version ${form.copied_from.version_number}`}. Changes here stay in your sector.
+          </span>
+          {form.copied_from.update_available && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+              The ministry has published version {form.copied_from.latest_version_number}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 overflow-x-auto border-b">
@@ -230,7 +310,7 @@ export default function FormDetail() {
           <p className="py-10 text-center text-sm text-slate-500">Nothing to preview yet.</p>
         ))}
 
-      {tab === "assignments" && <AssignmentsPanel formId={form.form_id} canAssign={canAssign} hasPublished={!!form.published} />}
+      {tab === "assignments" && <AssignmentsPanel formId={form.form_id} canAssign={canAssign} hasPublished={!!form.published} isMinistry={form.is_ministry} />}
 
       {tab === "versions" && (
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -256,7 +336,188 @@ export default function FormDetail() {
       )}
       {viewVersion && <OldVersionDialog formId={form.form_id} versionId={viewVersion} onClose={() => setViewVersion(null)} />}
       {editingDetails && <FormDetailsDialog form={form} onClose={() => setEditingDetails(false)} />}
+      {deleting && <DeleteDialog form={form} onClose={() => setDeleting(false)} onDeleted={() => router.push("/forms")} />}
+      {sharing && <ShareDialog form={form} onClose={() => setSharing(false)} />}
+      {copying && <CopyDialog form={form} onClose={() => setCopying(false)} onCopied={(id) => router.push(`/forms/${id}`)} />}
     </div>
+  );
+}
+
+/** Delete a checklist nothing uses yet; otherwise explain why not and offer to deactivate it. */
+function DeleteDialog({ form, onClose, onDeleted }: { form: FormDetailType; onClose: () => void; onDeleted: () => void }) {
+  const [deleteForm, { isLoading }] = useDeleteFormMutation();
+  const [updateForm, { isLoading: deactivating }] = useUpdateFormMutation();
+  const { can_delete, reason } = form.delete_check;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const versions = form.versions.length;
+
+  const remove = async () => {
+    try {
+      await deleteForm(form.form_id).unwrap();
+      toast.success(`Checklist "${form.name}" deleted.`);
+      onClose();
+      onDeleted();
+    } catch (e: any) {
+      toast.error(e?.data?.message || "Could not delete the checklist.");
+    }
+  };
+
+  const deactivate = async () => {
+    try {
+      await updateForm({ id: form.form_id, data: { is_active: false } }).unwrap();
+      toast.success("Checklist deactivated: no new inspections will use it.");
+      onClose();
+    } catch (e: any) {
+      toast.error(e?.data?.message || "Could not deactivate the checklist.");
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{can_delete ? `Delete "${form.name}"?` : "This checklist can't be deleted"}</DialogTitle>
+          <DialogDescription>
+            {can_delete
+              ? `Its ${plural(versions, "version")}${form.assignment_count ? ` and ${plural(form.assignment_count, "\"Applies to\" rule")}` : ""} will be removed. This can't be undone.`
+              : reason}
+          </DialogDescription>
+        </DialogHeader>
+        {can_delete && form.is_ministry && (
+          <p className="text-sm text-slate-600">Copies that sectors made from it stay; they just lose the &quot;Copied from&quot; link.</p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={isLoading || deactivating}>
+            {can_delete ? "Cancel" : "Close"}
+          </Button>
+          {can_delete ? (
+            <Button onClick={remove} disabled={isLoading} className="gap-2 bg-red-600 text-white hover:bg-red-700">
+              <Trash2 className="h-4 w-4" /> {isLoading ? "Deleting…" : "Delete checklist"}
+            </Button>
+          ) : (
+            form.is_active &&
+            form.delete_check.schedules + form.delete_check.inspections > 0 && (
+              <Button onClick={deactivate} disabled={deactivating} className="gap-2">
+                <Power className="h-4 w-4" /> {deactivating ? "Deactivating…" : "Deactivate instead"}
+              </Button>
+            )
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Central admin: the sectors that can use a ministry checklist. */
+function ShareDialog({ form, onClose }: { form: FormDetailType; onClose: () => void }) {
+  const [save, { isLoading }] = useUpdateFormSharesMutation();
+  const { options } = useSectorFilter();
+  const sectors = options.filter((o) => o.value !== "all");
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(form.shared_with.map((s) => s.sector_node_id)));
+  const toggle = (id: string) =>
+    setChosen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const submit = async () => {
+    try {
+      await save({ id: form.form_id, sector_ids: [...chosen] }).unwrap();
+      toast.success(chosen.size ? `Shared with ${chosen.size} sector${chosen.size === 1 ? "" : "s"}.` : "Not shared with any sector.");
+      onClose();
+    } catch (e: any) {
+      toast.error(e?.data?.message || "Could not save the sharing.");
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Share with sectors</DialogTitle>
+          <DialogDescription>
+            Chosen sectors see this checklist and can use it as it is or make their own copy. A sector still using it (assignments, schedules or open
+            inspections) can&apos;t be removed.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="max-h-80 space-y-1 overflow-y-auto">
+          {sectors.map((s) => (
+            <li key={s.value}>
+              <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm hover:bg-slate-50">
+                <input type="checkbox" className="h-4 w-4 accent-primary" checked={chosen.has(s.value)} onChange={() => toggle(s.value)} />
+                {s.label}
+              </label>
+            </li>
+          ))}
+        </ul>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={isLoading}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={isLoading}>
+            {isLoading ? "Saving…" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A sector's own copy of a ministry checklist, from its current version. */
+function CopyDialog({ form, onClose, onCopied }: { form: FormDetailType; onClose: () => void; onCopied: (id: string) => void }) {
+  const [copyForm, { isLoading }] = useCopyFormMutation();
+  const [name, setName] = useState(`${form.name} (copy)`);
+  const [nameAm, setNameAm] = useState(form.name_am ?? "");
+  const [code, setCode] = useState("");
+
+  const submit = async () => {
+    if (name.trim().length < 3) return toast.error("Give the copy a name.");
+    try {
+      const copy = await copyForm({ id: form.form_id, name: name.trim(), name_am: nameAm.trim() || null, code: code.trim() || null }).unwrap();
+      toast.success("Copy made. It is your sector's own checklist: change it as you need.");
+      onClose();
+      onCopied(copy.form_id);
+    } catch (e: any) {
+      toast.error(e?.data?.message || "Could not make the copy.");
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Make your own copy</DialogTitle>
+          <DialogDescription>
+            The copy starts with version {form.published?.version_number}&apos;s questions and belongs to your sector, so you can edit and publish it. The ministry
+            checklist and inspections already done with it don&apos;t change.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="cp-name">Name (English) *</Label>
+            <Input id="cp-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="cp-name-am">ስም (አማርኛ)</Label>
+            <Input id="cp-name-am" lang="am" value={nameAm} onChange={(e) => setNameAm(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="cp-code">Code</Label>
+            <Input id="cp-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. GIE-FMC" className="max-w-48 font-mono" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={isLoading}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={isLoading}>
+            {isLoading ? "Copying…" : "Make the copy"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

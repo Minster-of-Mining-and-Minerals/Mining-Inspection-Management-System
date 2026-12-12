@@ -33,7 +33,8 @@ export const formApi = baseApi.injectEndpoints({
       transformResponse: (response: any): FormVersionFull => response.data,
     }),
 
-    createForm: builder.mutation<FormDetail, { name: string; name_am?: string | null; code?: string | null; description?: string | null }>({
+    /** ministry: a central admin's ministry checklist (shared with chosen sectors) */
+    createForm: builder.mutation<FormDetail, { name: string; name_am?: string | null; code?: string | null; description?: string | null; ministry?: boolean; sector_node_id?: string }>({
       query: (body) => ({ url: "/forms", method: "POST", body }),
       transformResponse: (response: any): FormDetail => response.data,
       invalidatesTags: ["Form"],
@@ -43,6 +44,12 @@ export const formApi = baseApi.injectEndpoints({
       query: ({ id, data }) => ({ url: `/forms/${id}`, method: "PUT", body: data }),
       transformResponse: (response: any): FormDetail => response.data,
       invalidatesTags: (_r, _e, { id }) => formTags(id),
+    }),
+
+    /** Only a checklist nothing uses yet (the backend checks). */
+    deleteForm: builder.mutation<unknown, string>({
+      query: (id) => ({ url: `/forms/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Form"],
     }),
 
     createDraft: builder.mutation<FormDetail, string>({
@@ -88,6 +95,20 @@ export const formApi = baseApi.injectEndpoints({
       providesTags: (_r, _e, { formId }) => [{ type: "Form", id: formId }],
     }),
 
+    /** Central admin: which sectors can use a ministry checklist (the full list). */
+    updateFormShares: builder.mutation<FormDetail, { id: string; sector_ids: string[] }>({
+      query: ({ id, sector_ids }) => ({ url: `/forms/${id}/shares`, method: "PUT", body: { sector_ids } }),
+      transformResponse: (response: any): FormDetail => response.data,
+      invalidatesTags: (_r, _e, { id }) => formTags(id),
+    }),
+
+    /** A sector's own copy of a ministry checklist (from its current version). */
+    copyForm: builder.mutation<FormDetail, { id: string; name?: string; name_am?: string | null; code?: string | null; sector_node_id?: string }>({
+      query: ({ id, ...body }) => ({ url: `/forms/${id}/copy`, method: "POST", body }),
+      transformResponse: (response: any): FormDetail => response.data,
+      invalidatesTags: ["Form"],
+    }),
+
     getFormAssignments: builder.query<{ data: FormAssignment[]; license_count: number }, string>({
       query: (id) => `/forms/${id}/assignments`,
       transformResponse: (response: any) => ({ data: response.data ?? [], license_count: response.meta?.license_count ?? 0 }),
@@ -116,6 +137,7 @@ export const {
   useGetFormVersionQuery,
   useCreateFormMutation,
   useUpdateFormMutation,
+  useDeleteFormMutation,
   useCreateDraftMutation,
   useSaveDraftMutation,
   useDiscardDraftMutation,
@@ -123,6 +145,8 @@ export const {
   useEditLiveMutation,
   useCompareWithCurrentMutation,
   useGetVersionEditsQuery,
+  useUpdateFormSharesMutation,
+  useCopyFormMutation,
   useGetFormAssignmentsQuery,
   useAddFormAssignmentMutation,
   useRemoveFormAssignmentMutation,
