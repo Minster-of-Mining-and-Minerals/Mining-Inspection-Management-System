@@ -12,6 +12,7 @@ export interface SectorNode {
   description_am?: string | null; // Amharic description (optional)
   level: number; // Hierarchy level
   is_active: boolean; // Active status
+  logo_url?: string | null; // Sector logo (API path, /sector-nodes/<id>/logo?v=…); null = ministry logo
   created_at: string; // ISO date string
   updated_at: string; // ISO date string
   deleted_at?: string | null; // Soft delete timestamp
@@ -52,4 +53,15 @@ export interface UpdateSectorNodePayload {
 // ==========================
 export interface ToggleSectorNodeStatusPayload {
   is_active: boolean;
+}
+
+// ==========================
+// The signed-in user's own sector, for the menu header
+// ==========================
+export interface SectorBrand {
+  sector_node_id: string;
+  name: string;
+  name_am?: string | null;
+  logo_url: string | null;
+  can_manage_logo?: boolean;
 }

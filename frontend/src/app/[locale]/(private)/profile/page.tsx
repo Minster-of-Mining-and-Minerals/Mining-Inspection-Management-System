@@ -22,6 +22,8 @@ import { useUploadAttachmentsMutation } from "@/redux/api/attachementApi";
 import { useGetProfileQuery, useUpdateProfileMutation } from "@/redux/api/profileApi";
 import { SessionsCard } from "@/components/common/SessionsCard";
 import { getFileUrl } from "@/utils/fileUrl";
+import { SectorLogoField, sectorNames } from "@/components/common/SectorLogo";
+import { useGetMyBrandQuery } from "@/redux/api/sectorNodeApi";
 
 // Identity fields are managed by the administrator, so only the password is editable here.
 const passwordFormSchema = z
@@ -49,6 +51,7 @@ function ReadOnlyField({ label, value }: { label: string; value?: string }) {
 
 export default function ProfilePage() {
   const { data: profileResponse, isLoading: isLoadingProfile } = useGetProfileQuery();
+  const { data: brand } = useGetMyBrandQuery();
   const [updateProfile, { isLoading: isUpdating }] = useUpdateProfileMutation();
   const [uploadAttachments, { isLoading: isUploadingImage }] = useUploadAttachmentsMutation();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -247,6 +250,30 @@ export default function ProfilePage() {
           </Form>
         </div>
       </section>
+
+      {/* The sector's logo in the menu header (sector admin: own sector) */}
+      {brand?.can_manage_logo && (
+        <section className="mt-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-primary">Sector logo</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Shown at the top of the menu for everyone in{" "}
+                <span className="font-semibold text-slate-800">{sectorNames(brand).bottom || sectorNames(brand).top}</span>.
+              </p>
+            </div>
+            <span className="ml-auto rounded-full bg-[#FBF3DC] px-2.5 py-0.5 text-xs font-semibold text-golden-deep">
+              Sector admins only
+            </span>
+          </div>
+          <div className="mt-5">
+            <SectorLogoField sectorId={brand.sector_node_id} logoUrl={brand.logo_url} />
+          </div>
+          <p className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-500">
+            The names come from your sector record (Amharic and English). Ask the central admin to change them.
+          </p>
+        </section>
+      )}
 
       {/* Signed-in devices and recent sign-ins */}
       <div className="mt-5">

@@ -14,7 +14,22 @@ const {
   getSectorsWithFlatChildren,
 } = require("../../controllers/sector-controllers/sectorController");
 
-const { authorize, authorizeAny } = require("../../middlewares/authMiddleware");
+const { authorize, authorizeAny, authenticateToken } = require("../../middlewares/authMiddleware");
+const logos = require("../../controllers/sector-controllers/sectorLogoController");
+
+/** The logo arrives as the request body (Content-Type image/*), at most 1 MB. */
+const receiveLogo = (req, res, next) =>
+  express.raw({ type: () => true, limit: logos.MAX_BYTES })(req, res, (err) => {
+    if (!err) return next();
+    if (err.type === "entity.too.large") return res.status(413).json({ success: false, message: "The logo can be at most 1 MB." });
+    return res.status(400).json({ success: false, message: "Could not read the upload." });
+  });
+
+// Sector logos (menu header). The sector admin manages their own; the central admin any sector's.
+router.get("/my-brand", authenticateToken, logos.getMyBrand);
+router.get("/:id/logo", logos.getSectorLogo); // no sign-in: a plain <img> loads it
+router.put("/:id/logo", authenticateToken, receiveLogo, logos.uploadSectorLogo);
+router.delete("/:id/logo", authenticateToken, logos.removeSectorLogo);
 
 const {
   validateCreateSectorNode,

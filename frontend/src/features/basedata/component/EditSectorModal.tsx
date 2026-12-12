@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/textarea";
 import { useUpdateSectorNodeMutation } from "@/redux/api/sectorNodeApi";
 import type { SectorNode } from "@/redux/types/sectorNode";
+import { SectorLogoField } from "@/components/common/SectorLogo";
 
 interface EditSectorModalProps {
   sector: SectorNode | null;
@@ -155,6 +156,16 @@ export default function EditSectorModal({ sector, onClose }: EditSectorModalProp
               />
             </div>
           </div>
+
+          {sector && (
+            <div className="mt-4">
+              <span className={labelClass}>Logo</span>
+              <p className="text-xs text-slate-500">Shown at the top of the menu for this sector. Saved as soon as you choose it.</p>
+              <div className="mt-2 rounded-lg border border-dashed border-slate-300 p-3">
+                <SectorLogoField sectorId={sector.sector_node_id} logoUrl={sector.logo_url} size={56} compact />
+              </div>
+            </div>
+          )}
 
           <label className="mt-4 flex items-center gap-3 text-sm text-slate-700">
             <input

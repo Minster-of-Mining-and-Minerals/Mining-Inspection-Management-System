@@ -81,6 +81,23 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
       },
+
+      // Stored logo file (services/fileStorage.js), e.g. "sector-logos/<id>-<time>.png"; null = ministry logo
+      logo_key: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
+
+      // Where the browser loads the logo; the file name changes on every upload, so caches never show an old one
+      logo_url: {
+        type: DataTypes.VIRTUAL,
+        get() {
+          const key = this.getDataValue("logo_key");
+          if (!key) return null;
+          const version = key.split("/").pop().split(".")[0].split("-").pop();
+          return `/sector-nodes/${this.getDataValue("sector_node_id")}/logo?v=${version}`;
+        },
+      },
     },
     {
       sequelize,

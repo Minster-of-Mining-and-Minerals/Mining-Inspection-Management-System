@@ -3,8 +3,12 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import Image from "next/image";
 import { ChevronRight, X } from "lucide-react";
+import { SectorLogo, sectorNames } from "@/components/common/SectorLogo";
+import { useGetMyBrandQuery } from "@/redux/api/sectorNodeApi";
+
+/** Shown if the user's sector can't be loaded */
+const MINISTRY_NAMES = { top: "የማዕድን ሚኒስቴር", bottom: "Ministry of Mines" };
 
 import { NAVIGATION, NavItem } from "@/navigation.config";
 import { canAccessItem } from "@/lib/can-access";
@@ -86,6 +90,10 @@ export function AppSidebar() {
     return () => tablet.removeEventListener("change", apply);
   }, []);
 
+  // The user's own sector (fetched, so a renamed sector or new logo shows without signing in again)
+  const { data: brand, isLoading: brandLoading } = useGetMyBrandQuery();
+  const names = brand ? sectorNames(brand) : MINISTRY_NAMES;
+
   const visibleNav = NAVIGATION.filter((item) =>
     canAccessItem(item, userPermissions)
   ).map((item) => ({
@@ -101,14 +109,24 @@ export function AppSidebar() {
       <SidebarHeader className="gap-0 p-0">
         <Link
           href="/dashboard"
+          title={[names.top, names.bottom].filter(Boolean).join(" · ")}
           className="flex h-16 items-center gap-3 border-b border-white/10 px-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white">
-            <Image src="/logo-only.png" alt="Ministry of Mines" width={30} height={30} className="h-[30px] w-[30px] object-contain" />
-          </span>
+          <SectorLogo url={brand?.logo_url} />
           <span className="flex min-w-0 flex-col leading-tight group-data-[collapsible=icon]:hidden">
-            <span className="truncate text-sm font-bold text-white">የማዕድን ሚኒስቴር</span>
-            <span className="truncate text-xs text-slate-300">Mining Inspection</span>
+            {brandLoading ? (
+              <>
+                <span className="h-3.5 w-32 animate-pulse rounded bg-white/15" />
+                <span className="mt-1.5 h-3 w-20 animate-pulse rounded bg-white/10" />
+              </>
+            ) : (
+              <>
+                <span lang={names.bottom ? "am" : undefined} className="truncate text-sm font-bold text-white">
+                  {names.top}
+                </span>
+                {names.bottom && <span className="truncate text-xs text-slate-300">{names.bottom}</span>}
+              </>
+            )}
           </span>
           {isMobile && (
             <button
