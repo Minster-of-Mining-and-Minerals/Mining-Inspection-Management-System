@@ -92,7 +92,7 @@ export function SectorFilter({ className = "" }: { className?: string }) {
   return <SectorSelect className={className} />;
 }
 
-export function SectorSelect({ className = "" }: { className?: string }) {
+export function SectorSelect({ className = "", label }: { className?: string; /** Shown inside the box, before the sector */ label?: string }) {
   const { value, institutions, regions, allLabel, change, filtering, options } = useSectorFilter();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -154,7 +154,10 @@ export function SectorSelect({ className = "" }: { className?: string }) {
             className,
           )}
         >
-          <span className="min-w-0 flex-1 truncate">{current}</span>
+          <span className="flex min-w-0 flex-1 flex-col leading-tight sm:flex-row sm:items-center sm:gap-2">
+            {label && <span className="shrink-0 text-xs font-normal text-slate-500">{label}</span>}
+            <span className="min-w-0 truncate sm:flex-1">{current}</span>
+          </span>
           <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
         </button>
       </PopoverTrigger>

@@ -33,6 +33,12 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSectorFilter } from "@/components/common/SectorFilter";
 
+/** "team_leader" → "Team leader" */
+const roleLabel = (name: string) => {
+    const text = name.replace(/_/g, " ");
+    return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
 const getColumns = (
     onEdit: (user: User) => void,
     onResetPassword: (user: User) => void
@@ -77,6 +83,13 @@ const getColumns = (
                 </span>
             );
         },
+    },
+    {
+        id: "roles",
+        header: "Role",
+        cell: ({ row }) => (
+            <span className="text-sm">{row.original.roles?.map((r) => roleLabel(r.name)).join(", ") || "—"}</span>
+        ),
     },
     {
         id: "sector",
@@ -149,10 +162,12 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
     // Status (all / active / inactive): in the page address, so it survives a refresh or a shared link
     const statusParam = searchParams.get("status");
     const statusFilter = statusParam === "active" || statusParam === "inactive" ? statusParam : "all";
-    const setStatusFilter = (next: string) => {
+    // Role: a role id, also in the page address
+    const roleFilter = searchParams.get("role") || "all";
+    const setParam = (key: "status" | "role", next: string) => {
         const params = new URLSearchParams(searchParams.toString());
-        if (next === "all") params.delete("status");
-        else params.set("status", next);
+        if (next === "all") params.delete(key);
+        else params.set(key, next);
         params.set("page", "1");
         router.push(`${pathname}?${params.toString()}`);
     };
@@ -164,6 +179,7 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
     const {
         data: response,
         isLoading,
+        isFetching,
         isError,
         refetch,
     } = useGetUsersQuery({
@@ -172,16 +188,27 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
         limit: pageSize,
         search: searchQuery,
         ...(statusFilter !== "all" && { is_active: statusFilter === "active" }),
+        ...(roleFilter !== "all" && { role_id: roleFilter }),
     });
 
     const users = response?.data ?? [];
     const totalPages = response?.meta?.totalPages ?? 0;
     const [exportUsers, { isLoading: exportLoading }] = useExportUsersMutation();
 
-    // Back to the first page when the search or the status changes
+    // Back to the first page when the search, the status or the role changes
     useEffect(() => {
         setPageIndex(0);
-    }, [searchQuery, statusFilter]);
+    }, [searchQuery, statusFilter, roleFilter]);
+
+    // The sector was changed and nobody there has the chosen role: back to all roles
+    const roleCounts = response?.meta?.role_counts;
+    const roleGone = roleFilter !== "all" && !isFetching && !!roleCounts && !roleCounts.roles.some((r) => r.role_id === roleFilter);
+    useEffect(() => {
+        if (!roleGone) return;
+        const params = new URLSearchParams(searchParams.toString());
+        params.delete("role");
+        router.replace(`${pathname}?${params.toString()}`);
+    }, [roleGone, searchParams, pathname, router]);
 
     const [isModalOpen, setModalOpen] = useState(false);
     const [editUserId, setEditUserId] = useState<string | null>(null);
@@ -209,30 +236,53 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
         setPageSize(size);
     };
 
-    // Filters, always visible: sector (central admin) and status, counted on the server
+    // Filters, always visible: sector (central admin), role and status, counted on the server
     const sector = useSectorFilter();
     const sectorField = sector.field;
     const counts = response?.meta?.status_counts;
 
+    const roleOptions = [
+        { label: "All roles", value: "all", count: roleCounts?.all },
+        ...(roleCounts?.roles ?? []).map((r) => ({
+            // With all sectors on screen, say whose role it is
+            label: r.sector_name && sector.isCentral && !sector.filtering ? `${roleLabel(r.name)} (${r.sector_name})` : roleLabel(r.name),
+            value: r.role_id,
+            count: r.count,
+        })),
+    ];
+    const roleName = roleFilter !== "all" ? roleOptions.find((o) => o.value === roleFilter)?.label : null;
+
     const filters: FilterField[] = [
-        ...(sectorField ? [sectorField] : []),
+        ...(sectorField ? [{ ...sectorField, labelInside: true }] : []),
+        {
+            key: "role",
+            label: "Role",
+            type: "select",
+            inline: true,
+            labelInside: true,
+            value: roleFilter,
+            defaultValue: "all",
+            onChange: (next) => setParam("role", next),
+            options: roleOptions,
+        },
         {
             key: "status",
             label: "Status",
-            type: "segmented",
+            type: "select",
             inline: true,
+            labelInside: true,
             value: statusFilter,
             defaultValue: "all",
-            onChange: setStatusFilter,
+            onChange: (next) => setParam("status", next),
             options: [
-                { label: "All", value: "all", count: counts?.all },
+                { label: "All statuses", value: "all", count: counts?.all },
                 { label: "Active", value: "active", count: counts?.active },
                 { label: "Inactive", value: "inactive", count: counts?.inactive },
             ],
         },
     ];
 
-    // "Showing 4 active users in GIE"
+    // "Showing 4 active users with the role Inspector in GIE"
     const total = response?.meta?.totalItems;
     const sectorName = sector.filtering ? sector.options.find((o) => o.value === sector.value)?.label : null;
     const summary =
@@ -240,6 +290,11 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
             <>
                 Showing <b>{total}</b>
                 {statusFilter !== "all" && ` ${statusFilter}`} user{total === 1 ? "" : "s"}
+                {roleName && (
+                    <>
+                        {" "}with the role <b>{roleName}</b>
+                    </>
+                )}
                 {sectorName && (
                     <>
                         {" "}in <b>{sectorName}</b>
@@ -284,7 +339,7 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
         },
     ];
 
-    // Status is filtered on the server (all pages, not just this one)
+    // Role and status are filtered on the server (all pages, not just this one)
     const filteredData = users;
 
     return (
@@ -296,6 +351,7 @@ export default function InternalUserTable({ sideActions }: UserTableProps) {
                 filterColumnsPerRow={1}
                 summary={summary}
                 showClearFilters={false}
+                filtersOnOwnRow
             >
                 <DataTable
                     columns={getColumns(

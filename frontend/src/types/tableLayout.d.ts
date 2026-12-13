@@ -23,12 +23,14 @@ export interface FilterField {
   /** sector: the grouped sector list; segmented: a row of buttons (e.g. All / Active / Inactive) */
   type: "text" | "select" | "multiselect" | "date" | "daterange" | "sector" | "segmented";
   placeholder?: string;
-  /** count: shown on a segmented button */
+  /** count: shown on a segmented button or an inline select's choice */
   options?: Array<{ label: string; value: string; count?: number }>;
   value?: any;
   onChange: (value: any) => void;
   /** Shown in the filter row next to the search, not inside the "Filters" button */
   inline?: boolean;
+  /** Inline sector or select: the label sits inside the box ("Role  Supervisor") */
+  labelInside?: boolean;
   /** The "no filter" value; "Clear filters" sets it back */
   defaultValue?: any;
 }
@@ -45,6 +47,8 @@ export interface PageLayoutProps {
   summary?: ReactNode;
   /** Show "Clear filters" when a sector or status filter is on (default true) */
   showClearFilters?: boolean;
+  /** Inline filters on a row of their own, under the search and the buttons (default false) */
+  filtersOnOwnRow?: boolean;
   showToggleHierarchyNode?: boolean;
   toggleHierarchyNode?: boolean;
   setToggleHierarchyNode?;

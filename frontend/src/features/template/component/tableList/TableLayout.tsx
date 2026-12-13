@@ -16,9 +16,46 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { SectorSelect } from "@/components/common/SectorFilter";
 import type { FilterField } from "@/types/tableLayout";
 
-/** One filter shown in the row next to the search (sector list, or a row of buttons). */
+/** One filter shown in the row next to the search (sector list, select, or a row of buttons). */
 function InlineFilter({ field }: { field: FilterField }) {
   const label = <span className="hidden text-[11px] font-bold uppercase tracking-wide text-slate-500 sm:inline">{field.label}</span>;
+  if (field.type === "sector" && field.labelInside) {
+    return (
+      <div className="basis-full sm:basis-auto">
+        <SectorSelect className="w-full sm:w-64" label={field.label} />
+      </div>
+    );
+  }
+  if (field.type === "select") {
+    const current = field.value ?? field.defaultValue ?? "";
+    const chosen = field.options?.find((o) => o.value === current);
+    const on = field.defaultValue !== undefined && current !== field.defaultValue;
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+        {!field.labelInside && label}
+        <Select value={current} onValueChange={(v) => v && field.onChange(v)}>
+          <SelectTrigger
+            aria-label={`${field.label}: ${chosen?.label ?? ""}`}
+            className={`h-12 w-full min-w-0 sm:h-9 sm:w-52 ${on ? "border-primary bg-primary/5 font-semibold text-primary" : "border-input bg-white text-slate-700"}`}
+          >
+            {/* On a phone the label sits above the choice, so long role names fit */}
+            <span className="flex min-w-0 flex-1 flex-col text-left leading-tight sm:flex-row sm:items-center sm:gap-2">
+              {field.labelInside && <span className="shrink-0 text-xs font-normal text-slate-500">{field.label}</span>}
+              <span className="min-w-0 truncate sm:flex-1">{chosen?.label ?? field.placeholder}</span>
+            </span>
+          </SelectTrigger>
+          <SelectContent align="start" className="max-w-[calc(100vw-2rem)] bg-white">
+            {field.options?.map((o) => (
+              <SelectItem key={o.value} value={o.value} className="min-h-10 sm:min-h-9">
+                <span className={o.count !== undefined ? "pr-12" : ""}>{o.label}</span>
+                {o.count !== undefined && <span className="absolute right-9 top-1/2 -translate-y-1/2 text-xs font-bold tabular-nums text-slate-500">{o.count}</span>}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    );
+  }
   if (field.type === "sector") {
     return (
       <div className="flex basis-full items-center gap-2 sm:basis-auto">
@@ -69,6 +106,7 @@ export const TableLayout: React.FC<PageLayoutProps> = ({
   filterColumnsPerRow = 1,
   summary,
   showClearFilters = true,
+  filtersOnOwnRow = false,
   showToggleHierarchyNode,
   toggleHierarchyNode,
   setToggleHierarchyNode,
@@ -135,7 +173,7 @@ export const TableLayout: React.FC<PageLayoutProps> = ({
               )}
             </div>
           )}
-          <div className="flex w-fit">
+          <div className={filtersOnOwnRow && !sideActions?.length ? "hidden" : "flex w-fit"}>
             {sideActions && sideActions.length > 0 && (
               <div className="flex flex-wrap items-center gap-3">
                 {sideActions.map((action: ActionButton, index: number) => (
@@ -157,7 +195,7 @@ export const TableLayout: React.FC<PageLayoutProps> = ({
             )}
           </div>
           {/* Right side - Search, Filters, and Actions in one line */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className={`flex flex-wrap items-center gap-2 sm:gap-3 ${filtersOnOwnRow ? "lg:flex-1" : ""}`}>
             {/* Search */}
             <div className="relative min-w-0 basis-full sm:basis-auto">
               <Search className="absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 transform text-gray-400" />
@@ -196,9 +234,15 @@ export const TableLayout: React.FC<PageLayoutProps> = ({
               </Select>
             )}
             {/* Sector and status: always visible */}
-            {inlineFilters.map((f) => (
-              <InlineFilter key={f.key} field={f} />
-            ))}
+            {filtersOnOwnRow ? (
+              <div className="flex basis-full flex-wrap items-center gap-2 sm:order-last sm:gap-3">
+                {inlineFilters.map((f) => (
+                  <InlineFilter key={f.key} field={f} />
+                ))}
+              </div>
+            ) : (
+              inlineFilters.map((f) => <InlineFilter key={f.key} field={f} />)
+            )}
             {showClearFilters && anyInlineOn && (
               <button
                 type="button"
@@ -217,7 +261,7 @@ export const TableLayout: React.FC<PageLayoutProps> = ({
             )}
 
             {filteredActions.length > 0 && (
-              <div className="flex flex-1 items-center gap-2 sm:flex-none">
+              <div className={`flex flex-1 items-center gap-2 sm:flex-none ${filtersOnOwnRow ? "sm:ml-auto" : ""}`}>
                 {filteredActions.map((action, index) => (
                   <Button
                     key={index}

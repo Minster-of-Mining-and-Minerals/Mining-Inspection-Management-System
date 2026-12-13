@@ -419,6 +419,8 @@ const getUsers = async (req, res) => {
     }
     Object.assign(whereClause, scopeWhere(req));
     if (department_id) whereClause.department_id = department_id;
+    // The list before any search, status, team or role filter: its roles are the Role filter's choices
+    const listWhere = { ...whereClause };
     if (is_active !== undefined) whereClause.is_active = is_active === "true";
 
     if (search) {
@@ -474,7 +476,53 @@ const getUsers = async (req, res) => {
       },
     ];
 
-    // How many match the other filters, active and inactive (for the Status buttons)
+    // ====== Role filter: people who have this role now ======
+    const { role_id } = req.query;
+    if (role_id && !isUuid(role_id)) return res.status(400).json({ success: false, message: "Invalid role_id." });
+    const withoutRole = { ...whereClause };
+    if (role_id) {
+      whereClause[Op.and] = [
+        ...(whereClause[Op.and] || []),
+        literal(`EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = "User"."user_id" AND ur.is_active AND ur.role_id = ${sequelize.escape(role_id)})`),
+      ];
+    }
+
+    // Every role held in this list, and how many match the other filters (for the Role filter).
+    // Someone with two roles counts under both.
+    const [assignments, matching] = await Promise.all([
+      UserRoles.findAll({
+        where: { is_active: true },
+        attributes: ["user_id", "role_id"],
+        include: [
+          { model: User, as: "user", required: true, attributes: [], where: listWhere },
+          {
+            model: Role,
+            as: "role",
+            required: true,
+            attributes: ["role_id", "name", "sector_node_id"],
+            include: [{ model: SectorNode, as: "sector", attributes: ["name"] }],
+          },
+        ],
+      }),
+      User.findAll({ where: withoutRole, attributes: ["user_id"], include: userListInclude, subQuery: false }),
+    ]);
+    const matchingIds = new Set(matching.map((u) => u.user_id));
+    const roleCounts = new Map();
+    const rolesByUser = new Map();
+    for (const { user_id, role } of assignments) {
+      const entry = roleCounts.get(role.role_id) || {
+        role_id: role.role_id,
+        name: role.name,
+        // Only a sector's own role has one; two sectors may use the same role name
+        sector_name: role.sector?.name ?? null,
+        count: 0,
+      };
+      if (matchingIds.has(user_id)) entry.count += 1;
+      roleCounts.set(role.role_id, entry);
+      rolesByUser.set(user_id, [...(rolesByUser.get(user_id) || []), { role_id: role.role_id, name: role.name }]);
+    }
+
+    // How many match the other filters, active and inactive (for the Status filter)
     const { is_active: _status, ...withoutStatus } = whereClause;
     const countWith = (active) =>
       User.count({ where: { ...withoutStatus, is_active: active }, include: userListInclude, distinct: true, col: "user_id" });
@@ -495,7 +543,7 @@ const getUsers = async (req, res) => {
     const data = users.map((u) => {
       const { teamMemberships, ...rest } = u.toJSON();
       const m = teamMemberships?.[0];
-      return { ...rest, current_team: m ? { ...m.team, member_role: m.role, joined_on: m.joined_on } : null };
+      return { ...rest, roles: rolesByUser.get(u.user_id) || [], current_team: m ? { ...m.team, member_role: m.role, joined_on: m.joined_on } : null };
     });
 
     return res.status(200).json({
@@ -508,6 +556,7 @@ const getUsers = async (req, res) => {
         currentPage: parseInt(page),
         itemsPerPage: limitInt,
         status_counts: { all: activeCount + inactiveCount, active: activeCount, inactive: inactiveCount },
+        role_counts: { all: matchingIds.size, roles: [...roleCounts.values()].sort((a, b) => a.name.localeCompare(b.name)) },
       },
     });
   } catch (error) {
