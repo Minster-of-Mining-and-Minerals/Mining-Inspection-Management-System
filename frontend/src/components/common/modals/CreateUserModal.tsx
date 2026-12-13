@@ -1,6 +1,6 @@
 "use client";
 import { useSession } from "next-auth/react";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ const NO_TEAM = "none";
 interface CreateUserModalProps {
   user_type?: string;
   sector_node_id?: string;
-  /** Opened from a team page: the new user goes into this team */
+  /** Opened from a team page: the new user goes into this team. Without it the form has no team field. */
   presetTeamId?: string;
   isOpen: boolean;
   onClose: () => void;
@@ -52,20 +52,13 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 }) => {
   const { check } = usePermissions();
   const canAssignTeam = check({ allPermissions: ["TEAMS:MANAGE_MEMBERS"] });
-  const [teamId, setTeamId] = useState(presetTeamId || NO_TEAM);
-  const [teamLeader, setTeamLeader] = useState(true);
-  const { data: teamsResponse } = useGetTeamsQuery({ is_active: true, limit: 100 }, { skip: !isOpen || !canAssignTeam });
+  const teamId = presetTeamId || NO_TEAM;
+  const [teamLeader, setTeamLeader] = useState(false);
+  const { data: teamsResponse } = useGetTeamsQuery({ is_active: true, limit: 100 }, { skip: !isOpen || !canAssignTeam || !presetTeamId });
   const allTeams = teamsResponse?.data ?? [];
   const hasTeam = teamId !== NO_TEAM;
   const locale = useLocale();
 
-  // Each time the form opens from a team page, start with that team
-  useEffect(() => {
-    if (isOpen) {
-      setTeamId(presetTeamId || NO_TEAM);
-      setTeamLeader(false);
-    }
-  }, [isOpen, presetTeamId]);
   const { data: session, status } = useSession();
   // console.log("session: ", session)
   const [fullName, setFullName] = useState("");
@@ -166,7 +159,6 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     setPhoneNumber("");
     setSelectedRoles([]);
     setSectorId(null);
-    setTeamId(presetTeamId || NO_TEAM);
     setTeamLeader(false);
     onClose();
   };
@@ -361,18 +353,17 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               )}
             </div>
 
-            {/* TEAM (optional): a person can be in one team only */}
-            {canAssignTeam && (
+            {/* TEAM: only from a team's page, where it is already chosen */}
+            {canAssignTeam && presetTeamId && (
               <div className="w-full space-y-2">
                 <Label className="block text-sm text-golden-dark font-medium mb-2">
-                  Team <span className="text-xs font-normal text-slate-400">(optional)</span>
+                  Team
                 </Label>
-                <Select value={teamId} onValueChange={setTeamId} disabled={isLoading || !!presetTeamId}>
+                <Select value={teamId} disabled>
                   <SelectTrigger className="w-full h-12 border border-golden-dark rounded-md px-4 text-primary bg-white">
-                    <SelectValue placeholder="No team" />
+                    <SelectValue placeholder="Team" />
                   </SelectTrigger>
                   <SelectContent className="text-primary bg-white max-h-64 overflow-y-auto">
-                    <SelectItem value={NO_TEAM}>No team</SelectItem>
                     {teams.map((t) => (
                       <SelectItem key={t.team_id} value={t.team_id}>
                         {t.name}
