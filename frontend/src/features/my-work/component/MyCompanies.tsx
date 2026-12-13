@@ -9,7 +9,7 @@ import { useGetMyLicensesQuery } from "@/redux/api/myWorkApi";
 import { useGetLicenseHistoryQuery } from "@/redux/api/inspectionApi";
 import type { MyLicense } from "@/redux/types/myWork";
 import { FREQUENCY_LABEL } from "@/redux/types/inspection";
-import { formatCalendarDate, formatDateTime } from "@/utils/date";
+import { formatCalendarDate, formatDateTime, localDay } from "@/utils/date";
 import { describeDue } from "@/features/inspections/component/taskUi";
 import { TaskStatusBadge, dueText } from "@/features/inspections/component/taskUi";
 import { MyCompaniesMap } from "./MyCompaniesMap";
@@ -186,7 +186,7 @@ function LicenseRow({ license: l }: { license: MyLicense }) {
           <p className="text-xs text-slate-500">Last inspected</p>
           {l.last_inspection ? (
             <p className="font-semibold text-slate-900">
-              {formatCalendarDate(l.last_inspection.submitted_at.slice(0, 10))}
+              {formatCalendarDate(localDay(l.last_inspection.submitted_at))}
               {l.last_inspection.is_late && <span className="font-normal text-amber-700"> · late</span>}
             </p>
           ) : (

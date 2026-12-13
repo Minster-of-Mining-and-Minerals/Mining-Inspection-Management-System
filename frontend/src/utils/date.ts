@@ -129,6 +129,12 @@ export function formatCalendarDate(value: string | null | undefined): string {
   return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+/** The calendar day (YYYY-MM-DD) of a moment, in Ethiopia (UTC+3). Cutting the UTC text gives the day before between midnight and 3 AM. */
+export function localDay(value: string | null | undefined): string {
+  const ms = value ? Date.parse(value) : NaN;
+  return Number.isNaN(ms) ? "" : new Date(ms + 3 * 3600e3).toISOString().slice(0, 10);
+}
+
 /** e.g. 2:30 PM */
 export function formatTime(value: unknown): string {
   return formatWithTimezone(value, {

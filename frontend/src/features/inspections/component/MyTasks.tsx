@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import Loading01 from "@/features/template/component/Loading/Loading01";
 import { useGetMyTasksQuery } from "@/redux/api/inspectionApi";
 import { FREQUENCY_LABEL, TaskGroup, TaskListItem } from "@/redux/types/inspection";
-import { formatCalendarDate, formatMonthYear } from "@/utils/date";
+import { formatCalendarDate, formatMonthYear, localDay } from "@/utils/date";
 
 /** to_update: submitted tasks with sections opened for update */
 type Tab = "open" | TaskGroup | "to_update";
@@ -87,11 +87,11 @@ const dueLine = (t: TaskListItem, lang: Lang) => {
   if (t.status === "submitted" && t.update_state?.state === "done") {
     const sec = t.update_state.sections.length === 1 ? `Section ${t.update_state.sections[0]}` : `Sections ${t.update_state.sections.join(", ")}`;
     return {
-      text: `Submitted ${formatCalendarDate((t.submitted_at ?? "").slice(0, 10))}${t.submitter ? ` by ${t.submitter.full_name}` : ""} · ${sec} updated ${formatCalendarDate((t.update_state.done_at ?? "").slice(0, 10))}`,
+      text: `Submitted ${formatCalendarDate(localDay(t.submitted_at))}${t.submitter ? ` by ${t.submitter.full_name}` : ""} · ${sec} updated ${formatCalendarDate(localDay(t.update_state.done_at))}`,
       urgent: false,
     };
   }
-  if (t.status === "submitted") return { text: am ? `ገብቷል ${formatCalendarDate((t.submitted_at ?? "").slice(0, 10))}${t.submitter ? ` · ${t.submitter.full_name}` : ""}` : `Submitted ${formatCalendarDate((t.submitted_at ?? "").slice(0, 10))}${t.submitter ? ` by ${t.submitter.full_name}` : ""}`, urgent: false };
+  if (t.status === "submitted") return { text: am ? `ገብቷል ${formatCalendarDate(localDay(t.submitted_at))}${t.submitter ? ` · ${t.submitter.full_name}` : ""}` : `Submitted ${formatCalendarDate(localDay(t.submitted_at))}${t.submitter ? ` by ${t.submitter.full_name}` : ""}`, urgent: false };
   const last = lastDay(t.due_at);
   const left = daysBetween(todayLocal(), last);
   if (left < 0) return { text: am ? `ቀነ ገደቡ አልፏል · ${-left} ቀን` : `Overdue by ${-left} day${left === -1 ? "" : "s"}`, urgent: true };
@@ -120,7 +120,7 @@ const groupTasks = (tasks: TaskListItem[], by: GroupBy, submittedTab: boolean, l
   for (const t of tasks) {
     if (by === "due") {
       if (submittedTab) {
-        const m = (t.submitted_at ?? t.occurrence_date).slice(0, 7);
+        const m = (localDay(t.submitted_at) || t.occurrence_date).slice(0, 7);
         add(m, () => ({ title: formatMonthYear(t.submitted_at ?? t.occurrence_date), order: `${9999 - Number(m.replace("-", ""))}` }), t);
         continue;
       }

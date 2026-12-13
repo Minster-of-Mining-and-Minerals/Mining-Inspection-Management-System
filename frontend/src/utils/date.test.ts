@@ -5,6 +5,7 @@ import {
   formatDateTime,
   formatTime,
   isValidDate,
+  localDay,
   parseUtcDate,
   toUtc,
 } from "./date";
@@ -56,5 +57,13 @@ describe("formatters", () => {
     expect(
       compareUtcDates("2026-06-24T08:30:00.000Z", "2026-06-25T08:30:00.000Z"),
     ).toBeLessThan(0);
+  });
+});
+
+describe("localDay", () => {
+  it("gives the day in Ethiopia, also between midnight and 3 AM", () => {
+    expect(localDay("2026-12-13T21:11:00.000Z")).toBe("2026-12-14"); // 12:11 AM on the 14th
+    expect(localDay("2026-12-13T20:59:00.000Z")).toBe("2026-12-13"); // 11:59 PM on the 13th
+    expect(localDay(null)).toBe("");
   });
 });

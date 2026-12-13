@@ -8,6 +8,7 @@ export const formatStatus = (status: string = ""): string => {
     if (normalized.includes("closed")) return "Closed";
     if (normalized.includes("escalated")) return "Escalated";
     if (normalized.includes("completed")) return "Completed";
+    if (normalized.includes("inactive")) return "Inactive"; // before "active", which it contains
     if (normalized.includes("active")) return "Active";
     if (normalized.includes("accepted")) return "Accepted";
   
