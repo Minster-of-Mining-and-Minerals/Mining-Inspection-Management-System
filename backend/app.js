@@ -75,28 +75,27 @@ app.use(bodyParser.json({ limit: "10mb" }));
 app.use(bodyParser.urlencoded({ extended: true, limit: "10mb" }));
 
 // ===========Serve static files (PDFs, uploads)=====================
+// Public folders: only pictures and PDFs open in the browser. Anything else (an old upload that is
+// really a web page) is sent as a plain download, so it can never run on our address.
+const publicFileHeaders = (res, filePath) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Methods", "GET,HEAD,OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Content-Type");
+  res.set("X-Content-Type-Options", "nosniff");
+  if (/\.(png|jpe?g|webp|gif|pdf)$/i.test(filePath)) {
+    res.set("Content-Disposition", "inline");
+  } else {
+    res.set("Content-Type", "application/octet-stream");
+    res.set("Content-Disposition", "attachment");
+  }
+};
 app.use(
-  express.static(path.join(__dirname, "public"), {
-    setHeaders: (res, filePath) => {
-      res.set("Access-Control-Allow-Origin", "*");
-      res.set("Access-Control-Allow-Methods", "GET,HEAD,OPTIONS");
-      res.set("Access-Control-Allow-Headers", "Content-Type");
-      if (filePath.endsWith(".pdf")) {
-        res.set("Content-Disposition", "inline");
-      }
-    },
-  }),
+  express.static(path.join(__dirname, "public"), { setHeaders: publicFileHeaders }),
 );
 
 app.use(
   "/uploads",
-  express.static(path.join(__dirname, "uploads"), {
-    setHeaders: (res, filePath) => {
-      res.set("Access-Control-Allow-Origin", "*");
-      res.set("Access-Control-Allow-Methods", "GET,HEAD,OPTIONS");
-      res.set("Access-Control-Allow-Headers", "Content-Type");
-    },
-  }),
+  express.static(path.join(__dirname, "uploads"), { setHeaders: publicFileHeaders }),
 );
 
 app.set("trust proxy", 1);

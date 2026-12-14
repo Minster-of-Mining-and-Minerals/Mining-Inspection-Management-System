@@ -6,6 +6,7 @@ const path = require("path");
 const { validate: isUuid } = require("uuid");
 const { SectorNode } = require("../../models");
 const storage = require("../../services/fileStorage");
+const { imageType } = require("../../utils/fileContent");
 
 /*
  * Sector logos, shown at the top of the menu.
@@ -15,13 +16,6 @@ const storage = require("../../services/fileStorage");
 
 const MAX_BYTES = 1024 * 1024; // 1 MB
 
-/** Image type from the file's first bytes (not from what the browser claims). SVG is not accepted. */
-const imageType = (buf) => {
-  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
-  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg";
-  if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") return "webp";
-  return null;
-};
 const CONTENT_TYPE = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 
 const canManageLogo = (req, sectorId) =>

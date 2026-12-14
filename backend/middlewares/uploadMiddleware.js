@@ -1,48 +1,18 @@
 const multer = require("multer");
-const path = require("path");
-const fs = require("fs");
 
-const allowedTypes = [
-  "audio/mpeg",
-  "audio/wav",
-  "audio/ogg",
-  "application/pdf",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "text/csv",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "image/jpeg",
-  "image/png",
-];
+const MAX_MB = 5;
 
-const tempUploadDir = path.join(__dirname, "../public/uploads/temp");
-if (!fs.existsSync(tempUploadDir))
-  fs.mkdirSync(tempUploadDir, { recursive: true });
+/** Profile photo, kept in memory until its content is checked (attachmentController). */
+const receive = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_MB * 1024 * 1024, files: 1 },
+}).array("files", 1);
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, tempUploadDir),
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname);
-    const baseName = path
-      .basename(file.originalname, ext)
-      .replace(/\s+/g, "_")
-      .replace(/[^\w\-]/g, "");
-    cb(null, `${uniqueSuffix}_${baseName}${ext}`);
-  },
-});
+const uploadPhoto = (req, res, next) =>
+  receive(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === "LIMIT_FILE_SIZE") return res.status(413).json({ success: false, message: `The picture can be at most ${MAX_MB} MB.` });
+    return res.status(400).json({ success: false, message: "Send one picture." });
+  });
 
-const fileFilter = (req, file, cb) => {
-  if (allowedTypes.includes(file.mimetype)) cb(null, true);
-  else cb(new Error(`Unsupported file format: ${file.originalname}`), false);
-};
-
-const upload = multer({
-  storage,
-  fileFilter,
-  limits: { fileSize: 100 * 1024 * 1024 },
-});
-
-// Export the upload object itself so we can use different methods
-module.exports = upload;
+module.exports = uploadPhoto;

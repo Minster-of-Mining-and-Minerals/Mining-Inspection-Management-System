@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 
-const upload = require("../../middlewares/uploadMiddleware");
+const uploadPhoto = require("../../middlewares/uploadMiddleware");
 const {
   uploadFiles,
   getAllAttachments,
@@ -9,7 +9,7 @@ const {
 } = require("../../controllers/attachment-controller/attachmentController");
 const { authenticateToken } = require("../../middlewares/authMiddleware");
 
-router.post("/", authenticateToken, upload.array("files", 10), uploadFiles);
+router.post("/", authenticateToken, uploadPhoto, uploadFiles);
 
 router.get("/", authenticateToken, getAllAttachments);
 

@@ -19,6 +19,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useUploadAttachmentsMutation } from "@/redux/api/attachementApi";
+import { asJpegIfHeic } from "@/utils/heic";
+import { shrinkImage } from "@/utils/shrinkImage";
 import { useGetProfileQuery, useUpdateProfileMutation } from "@/redux/api/profileApi";
 import { SessionsCard } from "@/components/common/SessionsCard";
 import { getFileUrl } from "@/utils/fileUrl";
@@ -84,7 +86,8 @@ export default function ProfilePage() {
     if (!file) return;
 
     try {
-      const result = await uploadAttachments({ files: [file] }).unwrap();
+      const { blob, name } = await shrinkImage(await asJpegIfHeic(file));
+      const result = await uploadAttachments({ files: [new File([blob], name, { type: blob.type })] }).unwrap();
       if (result.success && result.attachments.length > 0) {
         const attachmentId = result.attachments[0].attachment_id;
         await updateProfile({ profile_image_id: attachmentId }).unwrap();
@@ -155,7 +158,7 @@ export default function ProfilePage() {
           type="file"
           ref={fileInputRef}
           className="hidden"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
           onChange={handleFileChange}
         />
 

@@ -9,7 +9,8 @@
  *   GET    /api/inspection-files/:fileId?exp&sig  the file via such a URL (for <img> / <video>)
  *
  * The question decides what is allowed: kinds (accept), how many (max_files) and the
- * size per file (max_size_mb, at most MAX_FILE_MB). Signatures are PNG/JPEG images up to 2 MB.
+ * size per file (max_size_mb, at most MAX_FILE_MB). The kind is checked again from the file's own
+ * bytes before it is saved, so a program or web page renamed to .jpg / .pdf is refused. Signatures are PNG/JPEG images up to 2 MB.
  * Large files come in pieces through /uploads (see startUpload), so a dropped connection resumes.
  */
 const fs = require("fs");
@@ -19,6 +20,7 @@ const path = require("path");
 const { sequelize, Inspection, InspectionFile, InspectionEvent, FormVersion } = require("../../models");
 const storage = require("../../services/fileStorage");
 const { MAX_FILE_MB, maxFilesOf } = require("../../utils/formDefinition");
+const { detectFile, servedType } = require("../../utils/fileContent");
 const { loadTask } = require("./inspectionAccess");
 const { fieldKeysOf } = require("../../services/sectionOpeningService");
 
@@ -110,9 +112,14 @@ const checkUpload = async (req, task, rights, { field_key, name, mimetype, size 
   return { version, field, kind, name: fileName };
 };
 
-/** Move a received file into storage and record it (starts the task if it wasn't). */
-const storeFile = async (req, task, { version, field, kind, name }, { tempPath, mimetype, size }) => {
-  const ext = path.extname(name).toLowerCase().replace(/[^.a-z0-9]/g, "").slice(0, 10);
+/** Move a received file into storage and record it (starts the task if it wasn't). The content decides the type, not the browser. */
+const storeFile = async (req, task, { version, field, kind, name: sentName }, { tempPath, size }) => {
+  const real = await detectFile(tempPath, sentName);
+  if (!real || real.kind !== (kind === "signature" ? "image" : kind))
+    throw Object.assign(new Error(`“${sentName}” can't be used: what is inside is not ${kind === "signature" ? "a photo" : { image: "a photo", document: "a document", video: "a video" }[kind]} of an accepted type, or the file is damaged.`), { status: 415 });
+  const ext = `.${real.ext}`;
+  // Keep the user's file name, but never an ending of another kind (photo.html)
+  const name = kindOf("", sentName) === real.kind ? sentName : `${sentName.slice(0, 250)}${ext}`;
   const created = await sequelize.transaction(async (transaction) => {
     if (!task.form_version_id) {
       const now = new Date();
@@ -124,7 +131,7 @@ const storeFile = async (req, task, { version, field, kind, name }, { tempPath, 
       field_key: field.key,
       kind,
       original_name: name,
-      mime_type: mimetype || "application/octet-stream",
+      mime_type: real.mime,
       size_bytes: size,
       uploaded_by: req.user.user_id,
     });
@@ -143,7 +150,7 @@ const uploadFile = async (req, res) => {
     if (!file) return fail(res, 400, "Choose a file to upload.");
     const { task, rights } = await loadTask(req, req.params.id);
     const ok = await checkUpload(req, task, rights, { field_key: req.body.field_key, name: file.originalname, mimetype: file.mimetype, size: file.size });
-    const data = await storeFile(req, task, ok, { tempPath: file.path, mimetype: file.mimetype, size: file.size });
+    const data = await storeFile(req, task, ok, { tempPath: file.path, size: file.size });
     return res.status(201).json({ success: true, data });
   } catch (error) {
     cleanup(file);
@@ -231,10 +238,15 @@ const completeUpload = async (req, res) => {
     const received = await partSize(part);
     if (received !== m.size) return res.status(409).json({ success: false, message: "The file isn't complete yet.", received });
     const ok = await checkUpload(req, task, rights, m);
-    const data = await storeFile(req, task, ok, { tempPath: part, mimetype: m.mimetype, size: m.size });
+    const data = await storeFile(req, task, ok, { tempPath: part, size: m.size });
     await fsp.unlink(meta).catch(() => {});
     return res.status(201).json({ success: true, data });
   } catch (error) {
+    // Refused for its content: sending it again would give the same answer, so don't keep it
+    if (error.status === 415) {
+      const { part, meta } = uploadPaths(id);
+      await Promise.all([part, meta].map((p) => fsp.unlink(p).catch(() => {})));
+    }
     if (error.status) return fail(res, error.status, error.message);
     console.error("completeUpload", error);
     return fail(res, 500, "Failed to save the file.");
@@ -304,8 +316,10 @@ const serveSignedFile = async (req, res) => {
 
 const sendStored = (req, res, f) => {
   if (!f || !storage.exists(f.storage_key)) return fail(res, 404, "File not found.");
-  const disposition = req.query.download === "1" ? "attachment" : "inline";
-  res.setHeader("Content-Type", f.mime_type);
+  // Only photos, videos and PDFs open in the browser; other files are downloads
+  const { mime, inline } = servedType(f.mime_type, f.original_name);
+  const disposition = req.query.download === "1" || !inline ? "attachment" : "inline";
+  res.setHeader("Content-Type", mime);
   res.setHeader("Content-Disposition", `${disposition}; filename*=UTF-8''${encodeURIComponent(f.original_name)}`);
   res.setHeader("Cache-Control", "private, max-age=600");
   res.setHeader("X-Content-Type-Options", "nosniff");

@@ -1,9 +1,11 @@
 const { Attachment } = require("../../models");
+const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
+const { imageType } = require("../../utils/fileContent");
 
 // ================================
-// UPLOAD FILES (no issue linked)
+// UPLOAD A PROFILE PHOTO (public folder: pictures only, checked by content, under a new name)
 // ================================
 const uploadFiles = async (req, res) => {
   try {
@@ -15,6 +17,11 @@ const uploadFiles = async (req, res) => {
       });
     }
 
+    const types = req.files.map((file) => imageType(file.buffer));
+    if (types.includes(null)) {
+      return res.status(415).json({ success: false, message: "Use a JPG, PNG or WebP picture." });
+    }
+
     // Create upload directory if it doesn't exist
     const uploadDir = path.join("uploads", "attachments");
     if (!fs.existsSync(uploadDir)) {
@@ -23,14 +30,14 @@ const uploadFiles = async (req, res) => {
 
     const uploadedFiles = [];
 
-    for (const file of req.files) {
-      const newPath = path.join(uploadDir, file.filename);
-      fs.copyFileSync(file.path, newPath);
-      fs.unlinkSync(file.path);
+    for (const [i, file] of req.files.entries()) {
+      const fileName = `${crypto.randomUUID()}.${types[i]}`;
+      const newPath = path.join(uploadDir, fileName);
+      fs.writeFileSync(newPath, file.buffer);
 
       // Build the record data
       const recordData = {
-        file_name: file.filename,
+        file_name: fileName,
         file_path: newPath,
         created_at: new Date(),
       };
