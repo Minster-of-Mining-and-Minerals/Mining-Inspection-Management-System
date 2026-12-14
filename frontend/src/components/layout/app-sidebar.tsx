@@ -36,6 +36,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { SidebarUserCard } from "./nav-user";
 
 const stripLocale = (pathname: string) => {
@@ -49,11 +56,43 @@ const stripLocale = (pathname: string) => {
 const isOn = (pathname: string, url: string) =>
   pathname === url || pathname.startsWith(`${url}/`);
 
-// Top-level item: navy, light text; active = gold pill
+// Top-level item: navy, light text; active = gold pill.
+// Collapsed: a 40px square with only the icon, in line with the logo (the name stays for screen readers)
 const itemClass =
   "h-10 px-3 text-[0.9375rem] text-slate-200 hover:bg-white/10 hover:text-white " +
   "data-[active=true]:bg-golden-bright data-[active=true]:font-semibold data-[active=true]:text-primary " +
-  "group-data-[collapsible=icon]:justify-center";
+  "group-data-[collapsible=icon]:!h-10 group-data-[collapsible=icon]:!w-10 group-data-[collapsible=icon]:!p-0 " +
+  "group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&>span]:sr-only";
+
+/** Collapsed sidebar: an item with sub-pages opens them in a small menu beside the bar */
+function CollapsedNavMenu({ item, pathname }: { item: NavItem; pathname: string }) {
+  return (
+    <SidebarMenuItem>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <SidebarMenuButton tooltip={item.title} isActive={isOn(pathname, item.url)} className={`${itemClass} data-[active=true]:data-[state=open]:hover:bg-golden-bright data-[active=true]:data-[state=open]:hover:text-primary`}>
+            <item.icon className="size-[18px]" />
+            <span>{item.title}</span>
+          </SidebarMenuButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" sideOffset={12} className="min-w-56 rounded-lg">
+          <DropdownMenuLabel>{item.title}</DropdownMenuLabel>
+          {item.children?.map((child) => {
+            const on = isOn(pathname, child.url);
+            return (
+              <DropdownMenuItem key={child.url} asChild className={on ? "bg-golden-bright font-semibold text-primary focus:bg-golden-bright focus:text-primary" : ""}>
+                <Link href={child.url} aria-current={on ? "page" : undefined}>
+                  <child.icon className="mr-2 size-4 text-current" />
+                  {child.title}
+                </Link>
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SidebarMenuItem>
+  );
+}
 
 /** Groups consecutive nav items under their `section` heading */
 const groupBySection = (items: NavItem[]) =>
@@ -69,7 +108,8 @@ export function AppSidebar() {
   const { permissions: userPermissions } = usePermissions();
   const rawPathname = usePathname();
   const pathname = stripLocale(rawPathname);
-  const { isMobile, setOpenMobile, setOpen } = useSidebar();
+  const { isMobile, setOpenMobile, setOpen, state } = useSidebar();
+  const collapsed = state === "collapsed" && !isMobile;
 
   // Phone: close the drawer after navigating, otherwise it stays over the new page
   useEffect(() => {
@@ -157,7 +197,9 @@ export function AppSidebar() {
             <SidebarGroupContent>
               <SidebarMenu className="gap-0.5">
                 {items.map((item) =>
-                  item.children?.length ? (
+                  item.children?.length && collapsed ? (
+                    <CollapsedNavMenu key={item.title} item={item} pathname={pathname} />
+                  ) : item.children?.length ? (
                     <Collapsible
                       key={item.title}
                       asChild
