@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useBreadcrumbTitleEffect } from "@/hooks/useBreadcrumbTitleEffect";
 import { toast } from "sonner";
-import { ArrowLeft, Crown, Edit, LogOut, MapPin, Plus, Power, X } from "lucide-react";
+import { ArrowLeft, Crown, Edit, Lock, LogOut, MapPin, Plus, Power, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +17,7 @@ import {
 import Loading01 from "@/features/template/component/Loading/Loading01";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
+  useDeleteTeamMutation,
   useGetTeamByIdQuery,
   useRemoveTeamLicenseMutation,
   useRemoveTeamMemberMutation,
@@ -27,19 +28,24 @@ import { LICENSE_TYPE_LABEL, areaPath } from "@/redux/types/company";
 import { TeamDetail as TeamDetailData, TeamLicenseInspection, TeamMember, memberName } from "@/redux/types/team";
 import { formatCalendarDate } from "@/utils/date";
 import { CreateUserModal } from "@/components/common/modals/CreateUserModal";
+import { RoundChip } from "@/features/inspections/component/RoundDialogs";
 import { AddLicensesDialog, AddMemberDialog, TeamDialog } from "./TeamDialogs";
 
 export default function TeamDetail() {
   const { teamId } = useParams<{ teamId: string }>();
   const router = useRouter();
   const { check } = usePermissions();
-  const canUpdate = check({ allPermissions: ["TEAMS:UPDATE"] });
-  const canManageMembers = check({ allPermissions: ["TEAMS:MANAGE_MEMBERS"] });
-  const canCreateUsers = canManageMembers && check({ allPermissions: ["USERS:CREATE"] });
-
   const { data: team, isLoading, isError } = useGetTeamByIdQuery(teamId, { skip: !teamId });
+  // The teams of a closed round are history: nothing about them changes
+  const closed = team?.round?.status === "closed";
+  const canUpdate = !closed && check({ allPermissions: ["TEAMS:UPDATE"] });
+  const canManageMembers = !closed && check({ allPermissions: ["TEAMS:MANAGE_MEMBERS"] });
+  const mayDelete = !closed && check({ allPermissions: ["TEAMS:DELETE"] });
+  const canCreateUsers = canManageMembers && check({ allPermissions: ["USERS:CREATE"] });
   useBreadcrumbTitleEffect(team?.name, teamId);
   const [updateTeam, { isLoading: toggling }] = useUpdateTeamMutation();
+  const [deleteTeam, { isLoading: deleting }] = useDeleteTeamMutation();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [updateMember] = useUpdateTeamMemberMutation();
   const [removeMember, { isLoading: removing }] = useRemoveTeamMemberMutation();
   const [removeLicense] = useRemoveTeamLicenseMutation();
@@ -58,6 +64,8 @@ export default function TeamDetail() {
 
   const current = team.members.filter((m) => !m.left_on);
   const past = team.members.filter((m) => m.left_on);
+  // Only a team nobody is in; the server also refuses one that has inspections
+  const canDelete = mayDelete && current.length === 0;
 
   const run = async (action: () => Promise<unknown>, ok: string) => {
     try {
@@ -78,7 +86,7 @@ export default function TeamDetail() {
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-start gap-3">
-        <Button variant="outline" size="icon" onClick={() => router.push("/teams")} aria-label="Back to teams">
+        <Button variant="outline" size="icon" onClick={() => router.push(`/teams?round=${team.round_id}`)} aria-label="Back to teams">
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0 flex-1">
@@ -91,11 +99,24 @@ export default function TeamDetail() {
               {team.is_active ? "Active" : "Inactive"}
             </span>
           </div>
+          {team.round && (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700">
+              {team.round.name}
+              {team.round.state && <RoundChip state={team.round.state} />}
+            </p>
+          )}
           {team.description && <p className="mt-0.5 break-words text-sm text-slate-600">{team.description}</p>}
         </div>
-        {canUpdate && (
-          // Phone: a row of two equal buttons under the name; computer: on the right
-          <div className="flex w-full gap-2 sm:w-auto">
+        {(canUpdate || canDelete) && (
+          // Phone: a row of equal buttons under the name; computer: on the right
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            {canDelete && (
+              <Button variant="outline" className="flex-1 gap-2 text-red-600 hover:bg-red-50 hover:text-red-700 sm:flex-none" onClick={() => setConfirmDelete(true)}>
+                <Trash2 className="h-4 w-4" /> Delete
+              </Button>
+            )}
+            {canUpdate && (
+            <>
             <Button
               variant="outline"
               className="flex-1 gap-2 sm:flex-none"
@@ -109,9 +130,17 @@ export default function TeamDetail() {
             <Button className="flex-1 gap-2 sm:flex-none" onClick={() => setEditing(true)}>
               <Edit className="h-4 w-4" /> Edit
             </Button>
+            </>
+            )}
           </div>
         )}
       </div>
+
+      {closed && (
+        <p className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700">
+          <Lock className="h-4 w-4 shrink-0" /> {team.round?.name} is closed, so this team can’t be changed. For a new round, copy its teams.
+        </p>
+      )}
 
       {/* Members */}
       <section className="rounded-xl border border-slate-200 bg-white">
@@ -189,7 +218,7 @@ export default function TeamDetail() {
         {team.licenses.length > 0 && (
           <nav aria-label="Inspection status" className="flex gap-1 overflow-x-auto border-b px-2">
             {LICENSE_FILTERS.map(([k, label]) => {
-              const n = team.licenses.filter((l) => matchesFilter(l.latest_inspection, k)).length;
+              const n = team.licenses.filter((l) => matchesFilter(l.latest_inspection, k, closed)).length;
               const on = licenseFilter === k;
               return (
                 <button
@@ -207,11 +236,11 @@ export default function TeamDetail() {
         )}
         {team.licenses.length === 0 ? (
           <p className="p-6 text-center text-sm text-slate-500">No licenses assigned yet.</p>
-        ) : !team.licenses.some((l) => matchesFilter(l.latest_inspection, licenseFilter)) ? (
+        ) : !team.licenses.some((l) => matchesFilter(l.latest_inspection, licenseFilter, closed)) ? (
           <p className="p-6 text-center text-sm text-slate-500">No licenses here.</p>
         ) : (
           <ul className="divide-y">
-            {team.licenses.filter((l) => matchesFilter(l.latest_inspection, licenseFilter)).map((l) => (
+            {team.licenses.filter((l) => matchesFilter(l.latest_inspection, licenseFilter, closed)).map((l) => (
               <li key={l.license_id} className="flex items-start gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1 text-sm">
                   <button
@@ -230,7 +259,7 @@ export default function TeamDetail() {
                       <MapPin className="h-3 w-3 shrink-0" /> {l.areas.map(areaPath).join("; ")}
                     </p>
                   )}
-                  <InspectionBadge task={l.latest_inspection} onOpen={(id) => router.push(`/inspections/${id}`)} />
+                  <InspectionBadge task={l.latest_inspection} closed={closed} onOpen={(id) => router.push(`/inspections/${id}`)} />
                 </div>
                 {canUpdate && (
                   <Button
@@ -252,6 +281,7 @@ export default function TeamDetail() {
       <AddMemberDialog
         open={addingMember}
         teamId={team.team_id}
+        roundName={team.round?.name}
         onClose={() => setAddingMember(false)}
         onCreateNew={
           canCreateUsers
@@ -266,6 +296,7 @@ export default function TeamDetail() {
       <AddLicensesDialog
         open={addingLicenses}
         teamId={team.team_id}
+        roundId={team.round_id}
         existingIds={team.licenses.map((l) => l.license_id)}
         onClose={() => setAddingLicenses(false)}
       />
@@ -275,7 +306,7 @@ export default function TeamDetail() {
           <DialogHeader>
             <DialogTitle>Remove {removingLicense?.license_number} from {team.name}?</DialogTitle>
             <DialogDescription>
-              {removingLicense?.company?.name ? `${removingLicense.company.name}'s license` : "The license"} will no longer be covered by this team, and new rounds won&apos;t be given to it.
+              {removingLicense?.company?.name ? `${removingLicense.company.name}'s license` : "The license"} will no longer be covered by this team, and its next tasks won&apos;t be given to it. Other rounds don&apos;t change.
             </DialogDescription>
           </DialogHeader>
           {removingLicense?.latest_inspection && removingLicense.latest_inspection.status !== "submitted" && (
@@ -304,6 +335,45 @@ export default function TeamDetail() {
               }}
             >
               {removeLicenseBusy ? "Removing…" : "Remove"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmDelete} onOpenChange={(o) => !o && !deleting && setConfirmDelete(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {team.name}?</DialogTitle>
+            <DialogDescription>It has no members. This cannot be undone. To keep it for later, deactivate it instead.</DialogDescription>
+          </DialogHeader>
+          {(team.licenses.length > 0 || past.length > 0) && (
+            <ul className="list-disc space-y-1 rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-sm text-amber-900">
+              {team.licenses.length > 0 && (
+                <li>
+                  {team.licenses.length === 1 ? "1 license stays in the system, but without this team." : `${team.licenses.length} licenses stay in the system, but without this team.`} Give {team.licenses.length === 1 ? "it" : "them"} to another team.
+                </li>
+              )}
+              {past.length > 0 && <li>The team’s list of past members ({past.length}) is deleted too. Their user accounts stay.</li>}
+            </ul>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmDelete(false)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleting}
+              onClick={async () => {
+                try {
+                  toast.success((await deleteTeam(team.team_id).unwrap()).message);
+                  router.push(`/teams?round=${team.round_id}`);
+                } catch (e) {
+                  toast.error((e as { data?: { message?: string } })?.data?.message || "Could not delete the team.");
+                  setConfirmDelete(false);
+                }
+              }}
+            >
+              {deleting ? "Deleting…" : "Delete team"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -349,24 +419,27 @@ const STATUS_TEXT: Record<TeamLicenseInspection["status"], string> = { todo: "no
 /** Ethiopia date of a moment, as YYYY-MM-DD… */
 const localDay = (iso: string) => new Date(new Date(iso).getTime() + 3 * 3600e3).toISOString();
 const lastDay = (due: string) => localDay(new Date(new Date(due).getTime() - 1).toISOString());
-const isOverdue = (t: TeamLicenseInspection) => t.status !== "submitted" && new Date(t.due_at) < new Date();
+const isOverdue = (t: TeamLicenseInspection, closed = false) => !closed && t.status !== "submitted" && new Date(t.due_at) < new Date();
 
-/** Filter on the team's current inspection of a license. "Not submitted" = not started or overdue. */
-function matchesFilter(t: TeamLicenseInspection | null | undefined, f: LicenseFilter) {
+/** Filter on the team's current inspection of a license. "Not submitted" = not started or overdue, or anything unfinished once the round is closed. */
+function matchesFilter(t: TeamLicenseInspection | null | undefined, f: LicenseFilter, closed: boolean) {
   if (f === "all") return true;
   if (!t) return false;
   if (f === "submitted") return t.status === "submitted";
+  if (closed) return f === "not_submitted" && t.status !== "submitted";
   if (f === "in_progress") return t.status === "in_progress" && !isOverdue(t);
   return t.status === "todo" || isOverdue(t);
 }
 
 /** The team's current inspection of a license: its status, opens the inspection. */
-function InspectionBadge({ task, onOpen }: { task?: TeamLicenseInspection | null; onOpen: (id: string) => void }) {
+function InspectionBadge({ task, closed, onOpen }: { task?: TeamLicenseInspection | null; closed: boolean; onOpen: (id: string) => void }) {
   if (!task) return <p className="mt-1 text-xs text-slate-500">No inspection given to the team yet</p>;
-  const overdue = isOverdue(task);
+  const overdue = isOverdue(task, closed);
   const [label, cls] =
     task.status === "submitted"
       ? [task.is_late ? "Submitted late" : "Submitted", task.is_late ? "bg-amber-100 text-amber-900" : "bg-green-100 text-green-800"]
+      : closed
+        ? ["Not submitted", "bg-slate-200 text-slate-700"]
       : overdue
         ? ["Overdue", "bg-red-100 text-red-800"]
         : task.status === "in_progress"
@@ -385,7 +458,7 @@ function InspectionBadge({ task, onOpen }: { task?: TeamLicenseInspection | null
     >
       <span className={`rounded-full px-2 py-0.5 font-semibold ${cls}`}>{label}</span>
       <span className="text-slate-500">
-        Round of {formatCalendarDate(task.occurrence_date)} · {when}
+        Given {formatCalendarDate(task.occurrence_date)} · {when}
       </span>
     </a>
   );

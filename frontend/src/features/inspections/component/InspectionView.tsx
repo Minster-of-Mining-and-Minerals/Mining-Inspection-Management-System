@@ -82,13 +82,23 @@ const initialAnswers = (task: TaskDetail): Answers => {
 };
 
 export default function InspectionView() {
+  const router = useRouter();
   const { inspectionId } = useParams<{ inspectionId: string }>();
   const { data: task, isLoading, isError, error, refetch } = useGetTaskQuery(inspectionId, { skip: !inspectionId, refetchOnMountOrArgChange: true });
   useBreadcrumbTitleEffect(task ? [task.company?.name ?? "Inspection", task.license?.license_number].filter(Boolean).join(" · ") : undefined, inspectionId);
   // Watching (not filling) an inspection that isn't submitted: follow the team's saves live
-  const watching = !!task && !task.can.fill && task.status !== "submitted";
+  const watching = !!task && !task.can.fill && task.status !== "submitted" && !task.round_closed;
   useGetTaskQuery(inspectionId, { skip: !inspectionId || !watching, pollingInterval: LIVE_MS, skipPollingIfUnfocused: true });
   if (isLoading) return <Loading01 />;
+  // Also after submitting an inspection of an earlier round whose finished ones are hidden from its team
+  if (isError && (error as { status?: number })?.status === 403)
+    return (
+      <div className="mx-auto max-w-md space-y-4 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-700">
+        <Lock className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+        <p>{(error as { data?: { message?: string } })?.data?.message || "You can’t open this inspection."}</p>
+        <Button onClick={() => router.push("/my-tasks")}>Back to My tasks</Button>
+      </div>
+    );
   if (isError || !task) return <p className="p-8 text-center text-red-600">{(error as any)?.data?.message || "Inspection not found."}</p>;
   if (!task.version) return <p className="p-8 text-center text-red-600">The checklist of this inspection has no published version.</p>;
   // Remount when the server copy changes underneath (reload after a conflict, return for correction).
@@ -301,7 +311,7 @@ function InspectionBody({ task, reload }: { task: TaskDetail; reload: () => void
             {task.license?.site_name ? ` · ${task.license.site_name}` : ""}
           </p>
           <p className="text-xs text-slate-500">
-            {task.form?.name} (version {task.version!.version_number}) · round of {formatCalendarDate(task.occurrence_date)} · due by end of {dueText(task.due_at)} ·{" "}
+            {task.form?.name} (version {task.version!.version_number}) · {task.round ? `${task.round.name} · ` : ""}given {formatCalendarDate(task.occurrence_date)} · due by end of {dueText(task.due_at)} ·{" "}
             {task.team?.name ?? "no team"}
           </p>
         </div>
@@ -325,7 +335,16 @@ function InspectionBody({ task, reload }: { task: TaskDetail; reload: () => void
           <p className="mt-1 whitespace-pre-line">{lastReturn.details?.reason}</p>
         </div>
       )}
-      {!editable && task.status !== "submitted" && (
+      {task.round_closed && task.status !== "submitted" && (
+        <p className="flex items-start gap-2 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-700">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <b>{task.round?.name ?? "The round"} is closed.</b> This inspection was not submitted and can no longer be filled in.
+            {task.last_saved_at ? " The answers saved so far are shown below." : " Nothing was saved."}
+          </span>
+        </p>
+      )}
+      {!editable && !task.round_closed && task.status !== "submitted" && (
         <p className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
           <Lock className="h-4 w-4 shrink-0" />
           <span>

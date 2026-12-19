@@ -1,9 +1,11 @@
 /** Inspection schedules and their tasks. Mirrors backend controllers/inspection-controllers. */
 import type { FormDefinition, LicenseTypeKey } from "./form";
+import type { MyRound, RoundRef } from "./round";
 import type { LicenseBoundary } from "@/utils/licenseArea";
 
 export type Frequency = "once" | "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "every_n_days";
-export type ScheduleTarget = "assigned" | "license_type" | "licenses";
+/** teams: every license given to the teams of the schedule's round */
+export type ScheduleTarget = "teams" | "assigned" | "license_type" | "licenses";
 export type ScheduleStatus = "active" | "paused" | "ended";
 export type TaskStatus = "todo" | "in_progress" | "submitted";
 
@@ -20,6 +22,8 @@ export interface OccurrenceStats {
 
 export interface Schedule {
   schedule_id: string;
+  round_id: string;
+  round?: RoundRef | null;
   form_id: string;
   name: string;
   target_type: ScheduleTarget;
@@ -49,6 +53,8 @@ export interface ScheduleDetail extends Schedule {
 }
 
 export interface SchedulePayload {
+  /** The round it belongs to (new schedules only) */
+  round_id?: string;
   form_id?: string;
   name?: string;
   target_type?: ScheduleTarget;
@@ -95,6 +101,9 @@ export interface TaskListItem {
   team?: { team_id: string; name: string; code: string | null } | null;
   form?: { form_id: string; name: string; name_am: string | null; code: string | null };
   schedule?: { schedule_id: string; name: string; frequency: Frequency } | null;
+  round?: RoundRef | null;
+  /** Its round is closed: nothing can be filled in or submitted any more */
+  round_closed?: boolean;
   submitter?: { user_id: string; full_name: string } | null;
   /** My tasks only: which tab it belongs to, the license's area and how much is answered */
   group?: TaskGroup;
@@ -191,16 +200,20 @@ export interface TaskDetail extends TaskListItem {
   } | null;
 }
 
-/** returned (sent back for correction) › overdue › in_progress › todo; then submitted */
-export type TaskGroup = "returned" | "overdue" | "in_progress" | "todo" | "submitted";
+/** returned (sent back for correction) › overdue › in_progress › todo; then submitted. not_submitted: its round was closed first */
+export type TaskGroup = "returned" | "overdue" | "in_progress" | "todo" | "submitted" | "not_submitted";
 
 export interface MyTasks {
   team: { team_id: string; name: string; code: string | null } | null;
   role?: "leader" | "member";
+  /** Their team in every round they see; the first is the one they mostly need */
+  rounds: MyRound[];
   todo: TaskListItem[];
   submitted: TaskListItem[];
   /** Submitted tasks with sections open for update */
   to_update?: TaskListItem[];
+  /** Never submitted, in a round that is closed now: read only */
+  not_submitted?: TaskListItem[];
   counts: Record<TaskGroup | "open" | "to_update", number>;
 }
 

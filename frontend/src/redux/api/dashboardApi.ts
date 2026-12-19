@@ -30,6 +30,7 @@ export interface MapCounts {
 }
 
 export interface MapFilters {
+  round_id?: string;
   from?: string;
   to?: string;
   team_id?: string;
@@ -48,6 +49,7 @@ export interface MapFilters {
 
 type Option = { id: string; name: string };
 export interface MapOptions {
+  rounds: Option[];
   teams: Option[];
   inspectors: Option[];
   forms: Option[];

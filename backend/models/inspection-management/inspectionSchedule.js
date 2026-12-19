@@ -9,6 +9,7 @@ module.exports = (sequelize, DataTypes) => {
   class InspectionSchedule extends Model {
     static associate(models) {
       InspectionSchedule.belongsTo(models.SectorNode, { foreignKey: "sector_node_id", as: "sector" });
+      InspectionSchedule.belongsTo(models.InspectionRound, { foreignKey: "round_id", as: "round" });
       InspectionSchedule.belongsTo(models.Form, { foreignKey: "form_id", as: "form" });
       InspectionSchedule.belongsTo(models.User, { foreignKey: "created_by", as: "creator", constraints: false });
       InspectionSchedule.belongsToMany(models.CompanyLicense, {
@@ -22,7 +23,7 @@ module.exports = (sequelize, DataTypes) => {
   }
 
   InspectionSchedule.FREQUENCIES = ["once", "daily", "weekly", "monthly", "quarterly", "yearly", "every_n_days"];
-  InspectionSchedule.TARGETS = ["assigned", "license_type", "licenses"];
+  InspectionSchedule.TARGETS = ["assigned", "license_type", "licenses", "teams"];
   InspectionSchedule.STATUSES = ["active", "paused", "ended"];
 
   InspectionSchedule.init(
@@ -44,9 +45,12 @@ module.exports = (sequelize, DataTypes) => {
       last_generated_on: { type: DataTypes.DATEONLY, allowNull: true },
       // Owning sector (data is isolated per sector)
       sector_node_id: { type: DataTypes.UUID, allowNull: false },
+      // The inspection round it belongs to (without one: the sector's Round 1)
+      round_id: { type: DataTypes.UUID, allowNull: false },
       created_by: { type: DataTypes.UUID, allowNull: true },
     },
     {
+      hooks: { beforeValidate: (schedule, options) => sequelize.models.InspectionRound.fillRound(schedule, options) },
       sequelize,
       modelName: "InspectionSchedule",
       tableName: "inspection_schedules",

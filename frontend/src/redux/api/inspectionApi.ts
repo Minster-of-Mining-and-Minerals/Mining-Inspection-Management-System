@@ -3,6 +3,7 @@ import { PaginationMeta } from "../types/common";
 import { MyTasks, OpeningPreview, OpeningScopeQuery, OpeningTotals, Schedule, ScheduleDetail, SchedulePayload, SchedulePreview, SectionOpening, SectionOpeningDetail, TaskDetail, TaskListItem } from "../types/inspection";
 
 export interface TaskListParams {
+  round_id?: string;
   schedule_id?: string;
   occurrence_date?: string;
   status?: "todo" | "in_progress" | "open" | "submitted" | "late" | "on_time" | "overdue" | "no_team" | "returned" | "open_update" | "updated";
@@ -10,7 +11,7 @@ export interface TaskListParams {
   submitted_by?: string;
   license_type?: string;
   region_id?: string;
-  /** YYYY-MM-DD; of the submission day (default); date_field=assigned: of the round day; active: submitted in those days, or not submitted yet */
+  /** YYYY-MM-DD; of the submission day (default); date_field=assigned: of the day the tasks were given; active: submitted in those days, or not submitted yet */
   from?: string;
   to?: string;
   date_field?: "submitted" | "assigned" | "active";
@@ -37,7 +38,7 @@ export interface TeamProgress {
 /** Inspection schedules (admin) and their tasks (teams fill them). */
 export const inspectionApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getSchedules: builder.query<Schedule[], { form_id?: string; status?: string } | void>({
+    getSchedules: builder.query<Schedule[], { form_id?: string; status?: string; round_id?: string } | void>({
       query: (params) => ({ url: "/inspection-schedules", params: params || undefined }),
       transformResponse: (response: any): Schedule[] => response.data ?? [],
       providesTags: ["Schedule"],
@@ -162,7 +163,7 @@ export const inspectionApi = baseApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `/inspections/openings/${id}`, method: "PUT", body }),
       invalidatesTags: ["Inspection", "Opening"],
     }),
-    /** Every open opening of a round, or of one inspection */
+    /** Every open opening of a schedule's day, or of one inspection */
     closeAllOpenings: builder.mutation<{ message: string }, { schedule_id?: string; occurrence_date?: string; inspection_id?: string; all?: boolean }>({
       query: (body) => ({ url: "/inspections/openings/close-all", method: "POST", body }),
       invalidatesTags: ["Inspection", "Opening"],

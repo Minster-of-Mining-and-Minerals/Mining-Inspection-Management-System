@@ -2,7 +2,8 @@
  * Creates the tasks (inspections) of inspection schedules.
  *
  * - Each occurrence of an active schedule gives one task per covered active license,
- *   handed to the license's team (the first team linked to it; admins can reassign).
+ *   handed to the license's team in the schedule's round (the first one linked to it; admins can reassign).
+ * - A closed round gets no tasks.
  * - A new schedule starts with its current occurrence if that is still open, never a backlog.
  * - After that every occurrence up to today is created, also ones missed while the server
  *   was down (at most 60 days back) — those are simply overdue and can be submitted late.
@@ -12,7 +13,7 @@
  * Runs when a schedule is saved and every hour (startScheduler).
  */
 const { QueryTypes } = require("sequelize");
-const { sequelize, InspectionSchedule, Inspection } = require("../models");
+const { sequelize, InspectionSchedule, Inspection, InspectionRound } = require("../models");
 const { localToday, addDays, occurrencesBetween, lastOccurrenceOnOrBefore, dueAtFor } = require("../utils/scheduleDates");
 const notify = require("./inspectionNotifications");
 
@@ -21,7 +22,7 @@ const CATCH_UP_DAYS = 60;
 /** Active licenses a schedule covers, within the schedule's sector: [{ license_id, company_id, license_type, team_id }] */
 const coveredLicenses = async (schedule, transaction) => {
   const s = schedule.get ? schedule.get({ plain: true }) : schedule;
-  const team = `(SELECT tl.team_id FROM team_licenses tl JOIN teams t ON t.team_id = tl.team_id AND t.is_active AND t.sector_node_id = l.sector_node_id
+  const team = `(SELECT tl.team_id FROM team_licenses tl JOIN teams t ON t.team_id = tl.team_id AND t.is_active AND t.round_id = :round
                  WHERE tl.license_id = l.license_id ORDER BY tl.created_at LIMIT 1) AS team_id`;
   const base = `SELECT l.license_id, l.company_id, l.license_type, ${team} FROM company_licenses l
                 JOIN companies c ON c.company_id = l.company_id AND c.is_active AND l.sector_node_id = :sector`;
@@ -32,6 +33,10 @@ const coveredLicenses = async (schedule, transaction) => {
     sql = `${base} WHERE l.status = 'active' AND l.license_id IN (:ids)`;
   } else if (s.target_type === "licenses") {
     sql = `${base} JOIN schedule_licenses sl ON sl.license_id = l.license_id AND sl.schedule_id = :schedule WHERE l.status = 'active'`;
+  } else if (s.target_type === "teams") {
+    // Every license given to a team of the round, also ones added later
+    sql = `${base} WHERE l.status = 'active' AND EXISTS (
+             SELECT 1 FROM team_licenses tl JOIN teams t ON t.team_id = tl.team_id AND t.is_active AND t.round_id = :round WHERE tl.license_id = l.license_id)`;
   } else if (s.target_type === "license_type") {
     sql = `${base} WHERE l.status = 'active' AND l.license_type = :type`;
   } else {
@@ -43,7 +48,7 @@ const coveredLicenses = async (schedule, transaction) => {
                OR (a.target_type = 'license' AND a.license_id = l.license_id)))`;
   }
   return sequelize.query(sql, {
-    replacements: { sector: s.sector_node_id, ids: s.license_ids?.length ? [...new Set(s.license_ids)] : [null], schedule: s.schedule_id ?? null, type: s.license_type ?? null, form: s.form_id },
+    replacements: { sector: s.sector_node_id, round: s.round_id, ids: s.license_ids?.length ? [...new Set(s.license_ids)] : [null], schedule: s.schedule_id ?? null, type: s.license_type ?? null, form: s.form_id },
     type: QueryTypes.SELECT,
     transaction,
   });
@@ -64,6 +69,7 @@ const occurrencesToCreate = (s, now) => {
 /** Create the missing tasks of one schedule. @returns number of tasks created */
 const generateForSchedule = async (schedule, now = new Date()) => {
   if (schedule.status !== "active") return 0;
+  if (await InspectionRound.count({ where: { round_id: schedule.round_id, status: "closed" } })) return 0;
   const today = localToday(now);
   const dates = occurrencesToCreate(schedule, now);
   let created = 0;

@@ -3,7 +3,7 @@
  */
 const { Op, literal } = require("sequelize");
 const { validate: isUuid } = require("uuid");
-const { sequelize, AdminArea, Mineral, MineralCategory, Team } = require("../models");
+const { sequelize, AdminArea, Mineral, MineralCategory, Team, InspectionRound } = require("../models");
 const { likeContains } = require("../utils/search");
 
 /** SQL: ids of the given area and every area below it (region -> zones -> woredas). */
@@ -65,6 +65,8 @@ const licenseTeamsInclude = {
   as: "teams",
   attributes: ["team_id", "name", "code", "is_active"],
   through: { attributes: [] },
+  // A license has a team per inspection round
+  include: [{ model: InspectionRound, as: "round", attributes: ["round_id", "name", "number", "status"] }],
 };
 
 /** Search on company name / Amharic name / TIN, or any of its license numbers. */

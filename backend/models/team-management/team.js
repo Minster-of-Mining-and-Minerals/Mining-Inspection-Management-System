@@ -1,11 +1,12 @@
 "use strict";
 const { Model } = require("sequelize");
 
-/** An inspection team. Members are in TeamMember; the licenses it covers in TeamLicense. */
+/** An inspection team of one round. Members are in TeamMember; the licenses it covers in TeamLicense. */
 module.exports = (sequelize, DataTypes) => {
   class Team extends Model {
     static associate(models) {
       Team.belongsTo(models.SectorNode, { foreignKey: "sector_node_id", as: "sector" });
+      Team.belongsTo(models.InspectionRound, { foreignKey: "round_id", as: "round" });
       Team.hasMany(models.TeamMember, { foreignKey: "team_id", as: "members" });
       Team.belongsToMany(models.CompanyLicense, {
         through: models.TeamLicense,
@@ -25,9 +26,12 @@ module.exports = (sequelize, DataTypes) => {
       is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
       // Owning sector (data is isolated per sector)
       sector_node_id: { type: DataTypes.UUID, allowNull: false },
+      // The inspection round the team works in (without one: the sector's Round 1)
+      round_id: { type: DataTypes.UUID, allowNull: false },
       created_by: { type: DataTypes.UUID, allowNull: true },
     },
     {
+      hooks: { beforeValidate: (team, options) => sequelize.models.InspectionRound.fillRound(team, options) },
       sequelize,
       modelName: "Team",
       tableName: "teams",

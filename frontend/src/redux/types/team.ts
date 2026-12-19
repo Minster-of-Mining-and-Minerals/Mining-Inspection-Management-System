@@ -1,4 +1,5 @@
 import type { CompanyLicense } from "./company";
+import type { RoundRef } from "./round";
 
 export type TeamRole = "leader" | "member";
 
@@ -10,7 +11,7 @@ export interface TeamUser {
   is_active: boolean;
 }
 
-/** A user's membership of a team (a person is in at most one team at a time). */
+/** A user's membership of a team (a person is in at most one team per round). */
 export interface TeamMember {
   team_member_id: string;
   team_id: string;
@@ -23,6 +24,9 @@ export interface TeamMember {
 
 export interface Team {
   team_id: string;
+  round_id: string;
+  /** The inspection round the team belongs to */
+  round?: RoundRef | null;
   name: string;
   code: string | null;
   description: string | null;
@@ -36,7 +40,7 @@ export interface Team {
   sector?: { sector_node_id: string; name: string; name_am?: string | null } | null;
 }
 
-/** A license's latest inspection given to the team (its current round) */
+/** A license's latest inspection given to the team */
 export interface TeamLicenseInspection {
   inspection_id: string;
   status: "todo" | "in_progress" | "submitted";
@@ -57,7 +61,7 @@ export interface TeamRef {
   is_active?: boolean;
 }
 
-/** Someone who can be put in a team, with the team they are in now (if any). */
+/** Someone who can be put in a team, with the team they are in now in the same round (if any). */
 export interface AssignableUser extends TeamUser {
   current_team: TeamRef | null;
 }

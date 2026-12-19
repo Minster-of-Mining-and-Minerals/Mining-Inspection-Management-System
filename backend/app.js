@@ -182,6 +182,7 @@ app.use("/api/team-members", teamRoutes.members);
 app.use("/api/forms", formRoute);
 
 // Inspection schedules and their tasks
+app.use("/api/inspection-rounds", inspectionRoutes.rounds);
 app.use("/api/inspection-schedules", inspectionRoutes.schedules);
 app.use("/api/inspections", inspectionRoutes.inspections);
 app.use("/api/inspection-files", inspectionRoutes.fileLinks);

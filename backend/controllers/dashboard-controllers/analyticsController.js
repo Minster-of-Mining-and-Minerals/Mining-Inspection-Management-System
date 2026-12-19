@@ -1,7 +1,7 @@
 /**
  * Director's dashboard: numbers behind the charts.
  *
- *   GET /api/dashboard/analytics?from=&to=&team_id=&submitted_by=&form_id=&schedule_id=&company_id=&license_type=&region_id=
+ *   GET /api/dashboard/analytics?from=&to=&team_id=&submitted_by=&form_id=&schedule_id=&round_id=&company_id=&license_type=&region_id=
  *
  * Two kinds of numbers, both for the chosen period:
  *   - workload: tasks submitted in the period + all not submitted yet (utils/activePeriod.js)
@@ -18,6 +18,8 @@ const { scopeSql } = require("../../services/sectorScope");
 const { byNaturalName } = require("../../utils/naturalOrder");
 const { visibleStructure } = require("../../utils/formAnswers");
 const { statusOptionsFor, questionText } = require("../../utils/formDefinition");
+const { overdueSql, inRoundSql } = require("../../utils/roundSql");
+const { labelRepeatedTeams } = require("../../utils/teamLabels");
 const { activePeriodSql } = require("../../utils/activePeriod");
 
 /** Free space where inspection files are kept (large videos fill a disk quickly). */
@@ -88,6 +90,10 @@ const commonFilters = (query, req) => {
       r[param] = query[param];
     }
   }
+  if (query.round_id && isUuid(query.round_id)) {
+    where.push(inRoundSql("i", ":round_id"));
+    r.round_id = query.round_id;
+  }
   if (["exploration", "mining"].includes(query.license_type)) {
     where.push("l.license_type = :license_type");
     r.license_type = query.license_type;
@@ -151,7 +157,7 @@ const getAnalytics = async (req, res) => {
                     COUNT(i.inspection_id) FILTER (WHERE ${sw.replace(/^WHERE /, "")})::int AS submitted,
                     COUNT(i.inspection_id) FILTER (WHERE (${sw.replace(/^WHERE /, "")}) AND i.is_late)::int AS late,
                     AVG(i.score) FILTER (WHERE ${sw.replace(/^WHERE /, "")})::float AS avg_score,
-                    COUNT(i.inspection_id) FILTER (WHERE (${taskWhere.length ? taskWhere.join(" AND ") : "TRUE"}) AND i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue
+                    COUNT(i.inspection_id) FILTER (WHERE (${taskWhere.length ? taskWhere.join(" AND ") : "TRUE"}) AND ${overdueSql("i")})::int AS overdue
                FROM sector_nodes s
                LEFT JOIN (inspections i JOIN company_licenses l ON l.license_id = i.license_id) ON i.sector_node_id = s.sector_node_id
               WHERE s.parent_id IS NOT NULL AND s.deleted_at IS NULL AND s.is_active
@@ -164,10 +170,10 @@ const getAnalytics = async (req, res) => {
       q(
         `SELECT COUNT(*)::int AS due,
                 COUNT(*) FILTER (WHERE i.status = 'submitted')::int AS submitted,
-                COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue,
-                COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at >= NOW())::int AS open,
+                COUNT(*) FILTER (WHERE ${overdueSql("i")})::int AS overdue,
+                COUNT(*) FILTER (WHERE i.status <> 'submitted' AND NOT ${overdueSql("i")})::int AS open,
                 COUNT(*) FILTER (WHERE i.status = 'in_progress')::int AS in_progress,
-                COUNT(*) FILTER (WHERE i.status = 'in_progress' AND i.due_at < NOW())::int AS in_progress_overdue,
+                COUNT(*) FILTER (WHERE i.status = 'in_progress' AND ${overdueSql("i")})::int AS in_progress_overdue,
                 COUNT(*) FILTER (WHERE i.team_id IS NULL AND i.status <> 'submitted')::int AS no_team
            ${FROM} ${tw}`,
         rr,
@@ -188,11 +194,12 @@ const getAnalytics = async (req, res) => {
         rr,
       ),
       q(
-        `SELECT COALESCE(t.name, 'No team') AS team, i.team_id,
+        `SELECT COALESCE(t.name, 'No team') AS team, i.team_id, rd.name AS round_name, ts.name AS sector_name,
                 COUNT(*)::int AS due,
                 COUNT(*) FILTER (WHERE i.status = 'submitted')::int AS submitted,
-                COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue
-           ${FROM} LEFT JOIN teams t ON t.team_id = i.team_id ${tw} GROUP BY 1, 2`,
+                COUNT(*) FILTER (WHERE ${overdueSql("i")})::int AS overdue
+           ${FROM} LEFT JOIN teams t ON t.team_id = i.team_id LEFT JOIN inspection_rounds rd ON rd.round_id = t.round_id
+           LEFT JOIN sector_nodes ts ON ts.sector_node_id = t.sector_node_id ${tw} GROUP BY 1, 2, 3, 4`,
         rr,
       ),
       q(
@@ -213,7 +220,8 @@ const getAnalytics = async (req, res) => {
 
     // Teams: workload + results side by side
     const resultsByTeam = new Map(teamResults.map((x) => [x.team_id, x]));
-    const teams = teamTasks
+    // Each round has its own "Team 1": say which
+    const teams = labelRepeatedTeams(teamTasks, "team")
       .map((t) => ({ ...t, ...(resultsByTeam.get(t.team_id) || { submitted_in_period: 0, on_time: 0, avg_score: null }) }))
       // By team name (Team 2 before Team 10); "No team" last
       .sort(byNaturalName((t) => (t.team_id ? t.team : null)));

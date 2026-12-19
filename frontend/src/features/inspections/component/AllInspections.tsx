@@ -31,9 +31,9 @@ const STATUSES: [NonNullable<TaskListParams["status"]> | "", string][] = [
   ["open_update", "Open for update"],
   ["updated", "Updated after submit"],
 ];
-const KEYS = ["status", "team_id", "submitted_by", "form_id", "schedule_id", "company_id", "region_id", "license_type", "from", "to", "date_field", "sort", "search"] as const;
+const KEYS = ["status", "round_id", "team_id", "submitted_by", "form_id", "schedule_id", "company_id", "region_id", "license_type", "from", "to", "date_field", "sort", "search"] as const;
 type Key = (typeof KEYS)[number];
-const FILTER_KEYS: FilterKey[] = ["region_id", "team_id", "submitted_by", "company_id", "license_type", "form_id", "schedule_id", "date_field", "from", "to"];
+const FILTER_KEYS: FilterKey[] = ["round_id", "region_id", "team_id", "submitted_by", "company_id", "license_type", "form_id", "schedule_id", "date_field", "from", "to"];
 
 /** To the "Opened for update" page, with how many openings are open right now (admins and supervisors). */
 function OpenedForUpdateButton() {
@@ -209,7 +209,10 @@ export default function AllInspections() {
                     <span className="font-mono">{t.license?.license_number}</span> · {t.license?.license_type}
                   </p>
                 </td>
-                <td className="truncate px-4 py-2.5 align-middle text-slate-700">{t.team?.name ?? <span className="font-medium text-amber-700">No team</span>}</td>
+                <td className="px-4 py-2.5 align-middle text-slate-700">
+                  <span className="block truncate">{t.team?.name ?? <span className="font-medium text-amber-700">No team</span>}</span>
+                  {t.round && <span className="block truncate text-xs text-slate-500">{t.round.name}</span>}
+                </td>
                 <td className="px-4 py-2.5 align-middle text-[13px] text-slate-700">
                   {t.submitted_at ? (
                     <>
@@ -292,7 +295,7 @@ function TeamProgressStrip({ teams, teamId, noTeam, onPick }: { teams: TeamProgr
               className={`w-48 shrink-0 space-y-1.5 rounded-xl border bg-white p-3 text-left transition-colors ${on ? "border-primary ring-2 ring-primary/20" : "border-slate-200 hover:border-primary"}`}
             >
               <span className="flex items-baseline justify-between gap-2">
-                <span className={`truncate text-sm font-semibold ${t.team_id ? "text-slate-900" : "text-amber-700"}`}>{t.name}</span>
+                <span className={`line-clamp-2 min-w-0 text-sm font-semibold ${t.team_id ? "text-slate-900" : "text-amber-700"}`}>{t.name}</span>
                 <span className="shrink-0 text-xs tabular-nums text-slate-500">
                   {t.submitted}/{t.total}
                 </span>

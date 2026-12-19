@@ -7,6 +7,7 @@ const {
   SectorNode,
   Team,
   TeamMember,
+  InspectionRound,
   sequelize,
 } = require("../../models");
 const { endAllSessions, openSessions, recentSessions } = require("../../services/sessionService");
@@ -310,8 +311,12 @@ const updateUser = async (req, res) => {
         await t.rollback();
         return res.status(400).json({ success: false, message: "Invalid sector." });
       }
-      // Teams belong to a sector
-      const inTeam = await TeamMember.count({ where: { user_id: user.user_id, left_on: null }, transaction: t });
+      // Teams belong to a sector (a closed round's teams are history only)
+      const inTeam = await TeamMember.count({
+        where: { user_id: user.user_id, left_on: null },
+        include: [{ model: Team, as: "team", required: true, attributes: [], include: [{ model: InspectionRound, as: "round", required: true, attributes: [], where: { status: "open" } }] }],
+        transaction: t,
+      });
       if (inTeam) {
         await t.rollback();
         return res.status(409).json({ success: false, message: "Remove this user from their team before moving them to another sector." });
@@ -440,7 +445,7 @@ const getUsers = async (req, res) => {
     // ====== Team filter: team id, or "none" for people not in any team ======
     const { team_id } = req.query;
     if (team_id === "none") {
-      whereClause[Op.and] = [literal(`NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.user_id = "User"."user_id" AND tm.left_on IS NULL)`)];
+      whereClause[Op.and] = [literal(`NOT EXISTS (SELECT 1 FROM team_members tm JOIN inspection_rounds rd ON rd.round_id = tm.round_id AND rd.status = 'open' WHERE tm.user_id = "User"."user_id" AND tm.left_on IS NULL)`)];
     } else if (team_id) {
       if (!isUuid(team_id)) return res.status(400).json({ success: false, message: "Invalid team_id." });
       whereClause[Op.and] = [
@@ -450,14 +455,15 @@ const getUsers = async (req, res) => {
 
     // ====== Fetch users with associations and count ======
     const userListInclude = [
-      // Current team (a person is in at most one team at a time)
+      // Their teams now (at most one per inspection round)
       {
         model: TeamMember,
         as: "teamMemberships",
-        required: false,
+        // Its own query: several teams per person must not shorten the page
+        separate: true,
         where: { left_on: null },
-        attributes: ["team_member_id", "role", "joined_on"],
-        include: [{ model: Team, as: "team", attributes: ["team_id", "name", "code"] }],
+        attributes: ["team_member_id", "user_id", "role", "joined_on"],
+        include: [{ model: Team, as: "team", attributes: ["team_id", "name", "code"], include: [{ model: InspectionRound, as: "round", attributes: ["round_id", "name", "number", "status"] }] }],
       },
       {
         model: UserType,
@@ -542,8 +548,12 @@ const getUsers = async (req, res) => {
 
     const data = users.map((u) => {
       const { teamMemberships, ...rest } = u.toJSON();
-      const m = teamMemberships?.[0];
-      return { ...rest, roles: rolesByUser.get(u.user_id) || [], current_team: m ? { ...m.team, member_role: m.role, joined_on: m.joined_on } : null };
+      // Newest round first; a closed round's team only when there is no other
+      const teams = (teamMemberships || [])
+        .map((m) => ({ ...m.team, member_role: m.role, joined_on: m.joined_on }))
+        .sort((a, b) => Number(a.round?.status === "closed") - Number(b.round?.status === "closed") || (b.round?.number ?? 0) - (a.round?.number ?? 0));
+      const current = teams.filter((x) => x.round?.status !== "closed");
+      return { ...rest, roles: rolesByUser.get(u.user_id) || [], current_team: current[0] ?? null, current_teams: current };
     });
 
     return res.status(200).json({
@@ -603,7 +613,7 @@ const getUserById = async (req, res) => {
           as: "teamMemberships",
           required: false,
           attributes: ["team_member_id", "role", "joined_on", "left_on"],
-          include: [{ model: Team, as: "team", attributes: ["team_id", "name", "code", "is_active"] }],
+          include: [{ model: Team, as: "team", attributes: ["team_id", "name", "code", "is_active"], include: [{ model: InspectionRound, as: "round", attributes: ["round_id", "name", "number", "status"] }] }],
         },
       ],
       order: [[{ model: TeamMember, as: "teamMemberships" }, "left_on", "DESC NULLS FIRST"]],

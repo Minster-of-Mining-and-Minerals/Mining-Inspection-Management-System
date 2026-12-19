@@ -76,6 +76,7 @@ export const baseApi = createApi({
     "Mineral",
     "Team",
     "Form",
+    "Round",
     "Schedule",
     "Inspection",
     "Opening",

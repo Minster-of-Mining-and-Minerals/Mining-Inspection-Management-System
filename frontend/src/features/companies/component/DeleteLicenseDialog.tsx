@@ -102,7 +102,7 @@ export function DeleteLicenseDialog({ license, companyId, onClose, onEditStatus 
               <ul className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800">
                 {tasks.map((t) => (
                   <li key={t.inspection_id}>
-                    • Round of {formatCalendarDate(t.occurrence_date)}
+                    • Given {formatCalendarDate(t.occurrence_date)}
                     {t.schedule ? ` (${t.schedule})` : ""} · {t.team ?? "no team"} · {STATUS[t.status]}
                     {t.answers || t.files ? <span className="text-red-700"> · {[t.answers ? "answers saved" : "", t.files ? plural(t.files, "file") : ""].filter(Boolean).join(", ")}</span> : null}
                   </li>

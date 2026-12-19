@@ -8,10 +8,10 @@ const tags = (id: string) => [{ type: "Team" as const, id }, "Team" as const, "C
 /** Inspection teams, members and the licenses each team covers. */
 export const teamApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getTeams: builder.query<{ data: Team[]; meta: PaginationMeta }, { search?: string; is_active?: boolean; page?: number; limit?: number } | void>({
+    getTeams: builder.query<{ data: Team[]; meta: PaginationMeta }, { search?: string; is_active?: boolean; round_id?: string; page?: number; limit?: number } | void>({
       query: (params) => ({ url: "/teams", params: params || undefined }),
       transformResponse: (response: any) => ({ data: response.data ?? [], meta: response.meta }),
-      providesTags: ["Team"],
+      providesTags: ["Team", { type: "Team", id: "LIST" }],
     }),
 
     getTeamById: builder.query<TeamDetail, string>({
@@ -20,13 +20,14 @@ export const teamApi = baseApi.injectEndpoints({
       providesTags: (_r, _e, id) => [{ type: "Team", id }],
     }),
 
-    getAssignableUsers: builder.query<AssignableUser[], { search?: string } | void>({
+    /** team_id: their current_team is the one in that team's round */
+    getAssignableUsers: builder.query<AssignableUser[], { search?: string; team_id?: string } | void>({
       query: (params) => ({ url: "/teams/assignable-users", params: params || undefined }),
       transformResponse: (response: any): AssignableUser[] => response.data ?? [],
       providesTags: ["Team", "User"],
     }),
 
-    createTeam: builder.mutation<TeamResult, TeamPayload & { name: string }>({
+    createTeam: builder.mutation<TeamResult, TeamPayload & { name: string; round_id?: string }>({
       query: (body) => ({ url: "/teams", method: "POST", body }),
       transformResponse: (response: any): TeamResult => response.data,
       invalidatesTags: ["Team"],
@@ -36,6 +37,13 @@ export const teamApi = baseApi.injectEndpoints({
       query: ({ id, data }) => ({ url: `/teams/${id}`, method: "PUT", body: data }),
       transformResponse: (response: any): TeamResult => response.data,
       invalidatesTags: (_r, _e, { id }) => tags(id),
+    }),
+
+    /** Only a team without members and without inspections */
+    deleteTeam: builder.mutation<{ message: string }, string>({
+      query: (id) => ({ url: `/teams/${id}`, method: "DELETE" }),
+      // Not the deleted team itself: its page is still open for a moment
+      invalidatesTags: ["Round", "Company", "Dashboard", { type: "Team", id: "LIST" }],
     }),
 
     addTeamMember: builder.mutation<TeamResult, { teamId: string; data: { user_id: string; role?: TeamRole } }>({
@@ -76,6 +84,7 @@ export const {
   useGetAssignableUsersQuery,
   useCreateTeamMutation,
   useUpdateTeamMutation,
+  useDeleteTeamMutation,
   useAddTeamMemberMutation,
   useUpdateTeamMemberMutation,
   useRemoveTeamMemberMutation,

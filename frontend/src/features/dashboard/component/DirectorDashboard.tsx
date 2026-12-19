@@ -2,7 +2,7 @@
 
 /**
  * The director's dashboard: one set of filters for everything below it.
- *   Workload  — tasks submitted in the period, and all not submitted yet (whenever their round started)
+ *   Workload  — tasks submitted in the period, and all not submitted yet (whenever they were given)
  *   Results   — inspections submitted in the period: on time, scores, answers, regions, companies
  *   Map       — where they were submitted
  * Central users looking at all sectors also get the headline numbers per sector.

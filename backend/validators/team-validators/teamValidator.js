@@ -21,6 +21,8 @@ const createTeamSchema = Joi.object({
   name: teamFields.name.required().messages({ "any.required": "Team name is required." }),
   // Central users choose the sector; ignored for sector users (services/sectorScope.js)
   sector_node_id: Joi.string().uuid().optional(),
+  // The inspection round it works in (default: the sector's current round)
+  round_id: Joi.string().uuid().optional(),
 });
 const updateTeamSchema = Joi.object({ ...teamFields, is_active: Joi.boolean() }).min(1).messages({ "object.min": "Nothing to update." });
 

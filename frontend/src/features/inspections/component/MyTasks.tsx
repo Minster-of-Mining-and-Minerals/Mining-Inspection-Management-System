@@ -3,7 +3,8 @@
 /**
  * Inspectors' task list (field-app style): the team, how much is done, pill tabs by status,
  * and compact cards per company license with a clear status chip and due line.
- * Grouped by company by default; also by due date, form or region.
+ * Grouped by checklist by default; also by company, due date or region. With tasks of several inspection rounds,
+ * each round has its own part: the earlier one first (finish it), in the finished tabs the newest first.
  */
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -38,6 +39,7 @@ const T = {
   overdue: { am: "ያለፈባቸው", en: "Overdue" },
   submitted: { am: "የገቡ", en: "Submitted" },
   to_update: { am: "የሚስተካከሉ", en: "To update" },
+  not_submitted: { am: "ያልገቡ", en: "Not submitted" },
   search: { am: "ኩባንያ፣ ፈቃድ፣ ቅጽ ወይም አካባቢ", en: "Company, license, checklist, area" },
   groupBy: { am: "በ…", en: "Group by" },
   company: { am: "ኩባንያ", en: "Company" },
@@ -46,7 +48,7 @@ const T = {
   region: { am: "ክልል", en: "Region" },
   filters: { am: "ማጣሪያ", en: "Filters" },
   clear: { am: "አጽዳ", en: "Clear" },
-  none: { am: "አሁን የሚሠራ ምደባ የለም።", en: "Nothing here right now. New tasks appear when a schedule comes round." },
+  none: { am: "አሁን የሚሠራ ምደባ የለም።", en: "Nothing here right now. New tasks appear on the dates of your team’s schedules." },
   noMatch: { am: "የሚመሳሰል የለም።", en: "No tasks match." },
   noTeam: { am: "እስካሁን በምልከታ ቡድን ውስጥ አልተመደቡም። አስተዳዳሪውን ይጠይቁ።", en: "You are not in an inspection team yet. Ask an administrator to add you to a team." },
 } as const;
@@ -69,6 +71,8 @@ const chipFor = (t: TaskListItem, lang: Lang) => {
       return { text: am ? "ቀነ ገደቡ አልፏል" : "Overdue", tone: "bg-red-100 text-red-700" };
     case "in_progress":
       return { text: `${am ? "በሂደት" : "In progress"}${pct != null ? ` ${pct}%` : ""}`, tone: "bg-primary/10 text-primary" };
+    case "not_submitted":
+      return { text: am ? "አልገባም" : "Not submitted", tone: "bg-slate-200 text-slate-700" };
     case "submitted":
       return t.is_late ? { text: am ? "ዘግይቶ ገብቷል" : "Submitted late", tone: "bg-amber-100 text-amber-800" } : { text: am ? "ገብቷል" : "Submitted", tone: "bg-green-100 text-green-800" };
     default:
@@ -92,6 +96,7 @@ const dueLine = (t: TaskListItem, lang: Lang) => {
     };
   }
   if (t.status === "submitted") return { text: am ? `ገብቷል ${formatCalendarDate(localDay(t.submitted_at))}${t.submitter ? ` · ${t.submitter.full_name}` : ""}` : `Submitted ${formatCalendarDate(localDay(t.submitted_at))}${t.submitter ? ` by ${t.submitter.full_name}` : ""}`, urgent: false };
+  if (t.round_closed) return { text: `${t.round?.name ?? "The round"} is closed · read only`, urgent: false };
   const last = lastDay(t.due_at);
   const left = daysBetween(todayLocal(), last);
   if (left < 0) return { text: am ? `ቀነ ገደቡ አልፏል · ${-left} ቀን` : `Overdue by ${-left} day${left === -1 ? "" : "s"}`, urgent: true };
@@ -197,14 +202,15 @@ export default function MyTasks() {
     }
   };
 
-  const allTasks = useMemo(() => [...(data?.todo ?? []), ...(data?.submitted ?? []), ...(data?.to_update ?? [])], [data]);
+  const allTasks = useMemo(() => [...(data?.todo ?? []), ...(data?.submitted ?? []), ...(data?.to_update ?? []), ...(data?.not_submitted ?? [])], [data]);
   const formOptions = useMemo(() => [...new Map(allTasks.map((x) => [x.form_id, x.form?.name ?? ""])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [allTasks]);
   const regionOptions = useMemo(() => [...new Set(allTasks.map((x) => x.area?.region).filter(Boolean) as string[])].sort(), [allTasks]);
 
-  const groups = useMemo(() => {
+  /** Tasks by round, each with its groups */
+  const rounds = useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
-    let list = tab === "to_update" ? (data.to_update ?? []) : tab === "submitted" ? data.submitted : tab === "open" ? data.todo : data.todo.filter((x) => x.group === tab);
+    let list = tab === "to_update" ? (data.to_update ?? []) : tab === "not_submitted" ? (data.not_submitted ?? []) : tab === "submitted" ? data.submitted : tab === "open" ? data.todo : data.todo.filter((x) => x.group === tab);
     list = list.filter(
       (x) =>
         (!q || [x.company?.name, x.license?.license_number, x.form?.name, x.area?.region, x.area?.zone].some((v) => v?.toLowerCase().includes(q))) &&
@@ -225,7 +231,15 @@ export default function MyTasks() {
             ? (b.submitted_at ?? "").localeCompare(a.submitted_at ?? "")
             : a.due_at.localeCompare(b.due_at),
     );
-    return groupTasks(sorted, groupBy, tab === "submitted" || tab === "to_update", lang);
+    const finished = tab === "submitted" || tab === "to_update" || tab === "not_submitted";
+    const byRound = new Map<string, TaskListItem[]>();
+    for (const x of sorted) {
+      const id = x.round?.round_id ?? "";
+      byRound.set(id, [...(byRound.get(id) ?? []), x]);
+    }
+    return [...byRound.entries()]
+      .map(([id, items]) => ({ id, name: items[0].round?.name ?? "", number: items[0].round?.number ?? 0, count: items.length, groups: groupTasks(items, groupBy, finished, lang) }))
+      .sort((a, b) => (finished ? b.number - a.number : a.number - b.number));
   }, [data, tab, groupBy, sort, search, formFilter, typeFilter, regionFilter, lang]);
 
   if (isLoading) return <Loading01 />;
@@ -241,9 +255,12 @@ export default function MyTasks() {
       </div>
     );
 
-  const total = data.counts.open + data.counts.submitted;
+  const total = data.counts.open + data.counts.submitted + (data.counts.not_submitted ?? 0);
   const pctDone = total ? Math.round((data.counts.submitted / total) * 100) : 0;
-  const shownCount = groups.reduce((n, g) => n + g.items.length, 0);
+  const shownCount = rounds.reduce((n, r) => n + r.count, 0);
+  const myRounds = data.rounds ?? [];
+  // Round headings only when there is more than one to tell apart
+  const showRounds = myRounds.length > 1 || rounds.length > 1;
   const filtersOn = !!(formFilter || typeFilter || regionFilter || search);
   const toggle = (key: string) =>
     setCollapsed((c) => {
@@ -254,7 +271,7 @@ export default function MyTasks() {
     });
   // All, Submitted and In progress first, then the others
   // "To update" (sections opened after submitting) only when there are some
-  const tabs: Tab[] = [...((data.counts.to_update ?? 0) > 0 ? (["to_update"] as Tab[]) : []), "open", "submitted", "in_progress", "todo", "overdue", "returned"];
+  const tabs: Tab[] = [...((data.counts.to_update ?? 0) > 0 ? (["to_update"] as Tab[]) : []), "open", "submitted", "in_progress", "todo", "overdue", "returned", ...((data.counts.not_submitted ?? 0) > 0 ? (["not_submitted"] as Tab[]) : [])];
 
   return (
     <div className="w-full space-y-3">
@@ -263,9 +280,21 @@ export default function MyTasks() {
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h1 className="text-lg font-bold text-slate-900">
-              {data.team.name} · {t("title")}
+              {myRounds.length > 1 ? t("title") : `${data.team.name} · ${t("title")}`}
             </h1>
-            {data.role === "leader" && <p className="text-xs text-slate-500">{t("leader")}</p>}
+            {myRounds.length > 1 ? (
+              <ul className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-slate-600">
+                {myRounds.map((r) => (
+                  <li key={r.round_id}>
+                    {r.name}: <b className="font-semibold text-slate-900">{r.team.name}</b>
+                    {r.role === "leader" && ` (${t("leader")})`}
+                    {r.state === "closed" && " · closed"}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              data.role === "leader" && <p className="text-xs text-slate-500">{t("leader")}</p>
+            )}
           </div>
         </div>
         <div className="mt-3">
@@ -434,7 +463,7 @@ export default function MyTasks() {
       )}
 
       {/* Groups of task cards */}
-      {groups.length === 0 ? (
+      {rounds.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white py-12 text-center text-sm text-slate-500">
           <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-green-500" />
           {filtersOn ? t("noMatch") : t("none")}
@@ -442,11 +471,22 @@ export default function MyTasks() {
       ) : (
         <>
           <p className="text-xs text-slate-500">{am ? `${shownCount} ምደባ` : `${shownCount} task${shownCount === 1 ? "" : "s"}`}</p>
-          {groups.map((g) => {
-            const isCollapsed = collapsed.has(g.key);
+          {rounds.map((r) => (
+          <section key={r.id} aria-label={r.name} className="space-y-3">
+          {showRounds && (
+            <h2 className="flex items-baseline gap-2 border-b border-slate-300 pb-1.5 pt-2 text-base font-bold text-primary">
+              {r.name}
+              <span className="text-sm font-normal text-slate-500">
+                {myRounds.find((m) => m.round_id === r.id)?.team.name ?? r.groups[0]?.items[0]?.team?.name} · {r.count} task{r.count === 1 ? "" : "s"}
+              </span>
+            </h2>
+          )}
+          {r.groups.map((g) => {
+            const key = `${r.id}|${g.key}`;
+            const isCollapsed = collapsed.has(key);
             return (
-              <section key={g.key} className="space-y-2">
-                <button type="button" onClick={() => toggle(g.key)} aria-expanded={!isCollapsed} className="flex w-full items-center gap-2 text-left">
+              <section key={key} className="space-y-2">
+                <button type="button" onClick={() => toggle(key)} aria-expanded={!isCollapsed} className="flex w-full items-center gap-2 text-left">
                   {isCollapsed ? <ChevronRight className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
                   <span className={`text-sm font-semibold ${g.tone ?? "text-slate-800"}`}>{g.title}</span>
                   <span className="rounded-full bg-slate-200 px-1.5 text-xs text-slate-600">{g.items.length}</span>
@@ -462,6 +502,8 @@ export default function MyTasks() {
               </section>
             );
           })}
+          </section>
+          ))}
         </>
       )}
     </div>

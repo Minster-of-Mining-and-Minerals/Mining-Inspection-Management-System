@@ -46,18 +46,20 @@ const NO_TEAM = "#8B949E";
 // The team list scrolls without a visible scrollbar
 const NO_SCROLLBAR = "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
-type Status = "submitted" | "in_progress" | "todo" | "overdue";
-const STATUS_LABEL: Record<Status, string> = { submitted: "Submitted", in_progress: "In progress", todo: "Not started", overdue: "Overdue" };
+/** not_submitted: its round was closed before it was submitted */
+type Status = "submitted" | "in_progress" | "todo" | "overdue" | "not_submitted";
+const STATUS_LABEL: Record<Status, string> = { submitted: "Submitted", in_progress: "In progress", todo: "Not started", overdue: "Overdue", not_submitted: "Not submitted" };
 const STATUS_CLS: Record<Status, string> = {
   submitted: "text-[#145C2F]",
   in_progress: "text-amber-700",
   todo: "text-slate-600",
   overdue: "text-red-700",
+  not_submitted: "text-slate-600",
 };
 // Dots in the totals strip above the map
-const STATUS_DOT: Record<Status | "none", string> = { submitted: "#1B7A3E", in_progress: "#D97706", todo: "#64748B", overdue: "#B42318", none: "#94A3B8" };
+const STATUS_DOT: Record<Status | "none", string> = { submitted: "#1B7A3E", in_progress: "#D97706", todo: "#64748B", overdue: "#B42318", not_submitted: "#475569", none: "#94A3B8" };
 const statusOf = (l: MapLicenseRow): Status | null =>
-  !l.task_status ? null : l.task_status === "submitted" ? "submitted" : l.task_due_at && new Date(l.task_due_at) < new Date() ? "overdue" : l.task_status;
+  !l.task_status ? null : l.task_status === "submitted" ? "submitted" : l.task_closed ? "not_submitted" : l.task_due_at && new Date(l.task_due_at) < new Date() ? "overdue" : l.task_status;
 
 const selectCls = (on: boolean) => `h-10 w-full rounded-md border px-2 text-sm lg:h-9 lg:w-auto ${on ? "border-primary bg-sky-50 font-semibold text-primary" : "border-slate-300 bg-white text-slate-700"}`;
 const short = (name: string) => (name.length > 22 ? `${name.slice(0, 20).trim()}…` : name);
@@ -66,14 +68,15 @@ interface TeamRow {
   id: string;
   name: string;
   sector: string;
+  round: string;
   colour: string;
   total: number;
   done: number;
   shown: number;
 }
 
-/** lead: controls shown first in the toolbar (the page's List | Map switch and sector) */
-export default function TeamsMap({ lead }: { lead?: ReactNode }) {
+/** lead: controls shown first in the toolbar (the page's List | Map switch, round and sector). roundId: only that round's teams and tasks */
+export default function TeamsMap({ lead, roundId }: { lead?: ReactNode; roundId?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -96,7 +99,7 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const { data: regions } = useGetAdminAreasQuery({ level: "region", limit: 100 });
-  const { data, isFetching, isError, refetch } = useGetLicenseMapQuery({ area_id: region || undefined, license_type: type || undefined });
+  const { data, isFetching, isError, refetch } = useGetLicenseMapQuery({ area_id: region || undefined, license_type: type || undefined, round_id: roundId });
   const rows = useMemo(() => data?.data ?? [], [data]);
 
   // Teams in a stable order (by name), each with its colour
@@ -121,7 +124,7 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
     const by = new Map<string, TeamRow>();
     for (const r of rows) {
       const id = r.team_id ?? "none";
-      const t = by.get(id) ?? { id, name: r.team_name ?? "No team", sector: r.sector_name, colour: r.team_id ? colourOf.get(r.team_id)! : NO_TEAM, total: 0, done: 0, shown: 0 };
+      const t = by.get(id) ?? { id, name: r.team_name ?? "No team", sector: r.sector_name, round: r.team_round ?? "", colour: r.team_id ? colourOf.get(r.team_id)! : NO_TEAM, total: 0, done: 0, shown: 0 };
       t.total += 1;
       if (r.task_status === "submitted") t.done += 1;
       by.set(id, t);
@@ -131,9 +134,12 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
       if (t) t.shown += 1;
     }
     const list = [...by.values()];
-    const count = new Map<string, number>();
-    for (const t of list) count.set(t.name, (count.get(t.name) ?? 0) + 1);
-    for (const t of list) if (t.id !== "none" && (count.get(t.name) ?? 0) > 1 && t.sector) t.name = `${t.name} · ${t.sector}`;
+    // Teams with the same name: say the sector, and when that isn't enough the round
+    for (const part of ["sector", "round"] as const) {
+      const count = new Map<string, number>();
+      for (const t of list) count.set(t.name, (count.get(t.name) ?? 0) + 1);
+      for (const t of list) if (t.id !== "none" && (count.get(t.name) ?? 0) > 1 && t[part]) t.name = `${t.name} · ${t[part]}`;
+    }
     return list.sort((a, b) => (a.id === "none" ? 1 : b.id === "none" ? -1 : a.name.localeCompare(b.name, undefined, { numeric: true })));
   }, [rows, filtered, colourOf]);
   const teamName = (id: string | null) => teams.find((t) => t.id === (id ?? "none"))?.name ?? "No team";
@@ -152,7 +158,7 @@ export default function TeamsMap({ lead }: { lead?: ReactNode }) {
   const withoutArea = visible.filter((r) => !r.boundary).length;
   // Totals of what the map shows now (after every filter and tick box)
   const totals = useMemo(() => {
-    const by: Record<Status | "none", number> = { submitted: 0, in_progress: 0, todo: 0, overdue: 0, none: 0 };
+    const by: Record<Status | "none", number> = { submitted: 0, in_progress: 0, todo: 0, overdue: 0, not_submitted: 0, none: 0 };
     for (const r of visible) by[statusOf(r) ?? "none"] += 1;
     return { licenses: visible.length, teams: new Set(visible.filter((r) => r.team_id).map((r) => r.team_id)).size, by };
   }, [visible]);
@@ -381,7 +387,7 @@ function AreaCard({ l, team, colour, onClose }: { l: MapLicenseRow; team: string
         )}
         {!st && <span className="text-slate-500">· no task yet</span>}
       </p>
-      {l.task_round && <p className="text-[11px] text-slate-500">Round of {formatCalendarDate(l.task_round)}</p>}
+      {l.task_round && <p className="text-[11px] text-slate-500">Given {formatCalendarDate(l.task_round)}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
         {l.task_id && (
           <Link href={`/inspections/${l.task_id}`} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90">

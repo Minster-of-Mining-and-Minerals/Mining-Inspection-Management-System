@@ -164,7 +164,7 @@ export function CompaniesMap({ base, regionId }: { base: Omit<LicenseMapParams, 
           </p>
           <p className="text-slate-600">{license.woreda || license.region || "Location not recorded"}</p>
           <p className="text-slate-600">
-            {license.team_name ?? "No team"}
+            {license.team_name ? `${license.team_name}${license.team_round ? ` (${license.team_round})` : ""}` : "No team"}
             {license.travel_mode ? ` · by ${license.travel_mode}${license.airport ? ` via ${license.airport}` : ""}` : ""}
           </p>
           {!license.boundary && <p className="text-slate-500">No surveyed area: not on the map.</p>}
@@ -229,6 +229,7 @@ export function CompaniesMap({ base, regionId }: { base: Omit<LicenseMapParams, 
           {(teams?.data ?? []).map((t) => (
             <option key={t.team_id} value={t.team_id}>
               {t.name}
+              {t.round && new Set((teams?.data ?? []).map((x) => x.round?.number)).size > 1 ? ` · ${t.round.name}` : ""}
             </option>
           ))}
         </select>

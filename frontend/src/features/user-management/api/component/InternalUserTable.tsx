@@ -74,12 +74,18 @@ const getColumns = (
         id: "team",
         header: "Team",
         cell: ({ row }) => {
-            const team = row.original.current_team;
-            if (!team) return <span className="text-sm text-slate-400">—</span>;
+            // One team per inspection round; the round is named when there is more than one
+            const teams = row.original.current_teams ?? [];
+            if (!teams.length) return <span className="text-sm text-slate-400">—</span>;
             return (
                 <span className="text-sm font-medium">
-                    {team.name}
-                    {team.member_role === "leader" && <span className="ml-1 text-xs text-golden-deep">(leader)</span>}
+                    {teams.map((team) => (
+                        <span key={team.team_id} className="block">
+                            {team.name}
+                            {teams.length > 1 && team.round && <span className="font-normal text-slate-500"> · {team.round.name}</span>}
+                            {team.member_role === "leader" && <span className="ml-1 text-xs text-golden-deep">(leader)</span>}
+                        </span>
+                    ))}
                 </span>
             );
         },

@@ -13,10 +13,12 @@ import { formatCalendarDate, formatDateTime, localDay } from "@/utils/date";
 import { describeDue } from "@/features/inspections/component/taskUi";
 import { TaskStatusBadge, dueText } from "@/features/inspections/component/taskUi";
 import { MyCompaniesMap } from "./MyCompaniesMap";
+import { useMyRound } from "./RoundPicker";
 
 /** The companies and licenses assigned to the user's team, and the team's own results there. */
 export default function MyCompanies() {
-  const { data = [], isLoading, isError } = useGetMyLicensesQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { roundId, picker } = useMyRound();
+  const { data = [], isLoading, isError } = useGetMyLicensesQuery(roundId ? { round_id: roundId } : undefined, { refetchOnMountOrArgChange: true });
   const [search, setSearch] = useState("");
   const [region, setRegion] = useState("");
   // The map first (as on a navigation app); the list one tap away
@@ -47,6 +49,8 @@ export default function MyCompanies() {
             Companies and licenses assigned to your team: {new Set(data.map((l) => l.company_id)).size} companies, {data.length} licenses. Results shown are your team’s inspections.
           </p>
         </div>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        {picker}
         {data.length > 0 && (
           <div role="group" aria-label="View" className="flex rounded-lg border border-slate-300 bg-white p-1">
             {(
@@ -67,10 +71,11 @@ export default function MyCompanies() {
             ))}
           </div>
         )}
+        </div>
       </div>
 
       {view === "map" && data.length > 0 ? (
-        <MyCompaniesMap licenses={data} />
+        <MyCompaniesMap key={roundId ?? ""} licenses={data} />
       ) : (
       <>
       <div className="flex flex-wrap items-center gap-2">

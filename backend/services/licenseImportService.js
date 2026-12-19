@@ -158,7 +158,7 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
   await wb.xlsx.readFile(file);
   const ws = wb.worksheets[0];
 
-  const { Company, CompanyLicense, Mineral, AdminArea, AreaAlias, Team, TeamMember, TeamLicense, User, sequelize } = db;
+  const { Company, CompanyLicense, Mineral, AdminArea, AreaAlias, Team, TeamMember, TeamLicense, User, InspectionRound, sequelize } = db;
   const [areas, aliases, minerals] = await Promise.all([
     AdminArea.findAll({ attributes: ["area_id", "parent_id", "level", "name", "is_active"], raw: true }),
     AreaAlias.findAll({ attributes: ["area_id", "alias", "level", "scope_parent_id"], raw: true }),
@@ -272,18 +272,27 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
   };
 
   // ----- teams: "Team <n>", its members and the licenses it covers -----
+  // Only for companies and licenses this run adds, and only in Round 1. The import runs on every server
+  // start: what was changed in the app since (people or licenses taken out of a team, a team made inactive,
+  // later rounds) must stay as it is.
+  let round = null;
   const teamCache = new Map();
   const assignTeam = async (row, r, companyName, license) => {
     const code = String(cellText(row, COL.team) || "").replace(/^team\s*/i, "").trim();
     if (!code) return;
     let team = teamCache.get(code);
     if (!team) {
-      team = await Team.findOne({ where: { code, sector_node_id: sectorId }, transaction: t });
+      round ??= await InspectionRound.firstOf(sectorId, t);
+      team = await Team.findOne({ where: { code, round_id: round.round_id }, transaction: t });
       if (!team) {
-        team = await Team.create({ name: `Team ${code}`, code, sector_node_id: sectorId }, { transaction: t });
+        team = await Team.create({ name: `Team ${code}`, code, sector_node_id: sectorId, round_id: round.round_id }, { transaction: t });
         stats.teamsCreated++;
       }
       teamCache.set(code, team);
+    }
+    if (!team.is_active || round.status === "closed") {
+      note(r, companyName, "", "Team not assigned", `${team.name} is inactive or ${round.name} is closed. Choose a team in the app.`);
+      return;
     }
 
     for (const col of COL.members) {
@@ -293,7 +302,7 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
       if (!user) continue;
 
       const current = await TeamMember.findOne({
-        where: { user_id: user.user_id, left_on: null },
+        where: { user_id: user.user_id, round_id: round.round_id, left_on: null },
         include: [{ model: Team, as: "team", attributes: ["team_id", "name"] }],
         transaction: t,
       });
@@ -307,8 +316,7 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
       stats.membersAdded++;
     }
 
-    // A license that already has a team keeps it (the update moves licenses between teams)
-    if (license && !(await TeamLicense.count({ where: { license_id: license.license_id }, transaction: t }))) {
+    if (license) {
       const [, created] = await TeamLicense.findOrCreate({
         where: { team_id: team.team_id, license_id: license.license_id },
         defaults: { team_id: team.team_id, license_id: license.license_id },
@@ -320,6 +328,7 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
 
   try {
     const companyCache = new Map();
+    const newCompanies = new Set();
 
     for (let r = 2; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
@@ -336,6 +345,7 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
         else {
           company = await Company.create({ name: companyName, sector_node_id: sectorId }, { transaction: t });
           stats.companiesCreated++;
+          newCompanies.add(company.company_id);
         }
         companyCache.set(key, company);
       }
@@ -345,7 +355,7 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
       if (MISSING_NUMBER.test(rawNumber.trim())) {
         stats.licensesSkipped++;
         note(r, companyName, rawNumber, "No license number", "Company created; add the license by hand in the app.");
-        await assignTeam(row, r, companyName, null);
+        if (newCompanies.has(company.company_id)) await assignTeam(row, r, companyName, null);
         continue;
       }
       const number = rawNumber.trim().replace(/\//g, "\\").toUpperCase();
@@ -355,7 +365,6 @@ async function importLicenseList(file, { dryRun = false, reportDir = DEFAULT_REP
         if (existing.company_id !== company.company_id) {
           note(r, companyName, number, "License belongs to another company", "Already in the system under a different company; left unchanged.");
         }
-        await assignTeam(row, r, companyName, existing);
         continue;
       }
 

@@ -27,9 +27,11 @@ import {
 import { useGetLicensesQuery } from "@/redux/api/companyApi";
 import { LICENSE_TYPE_LABEL, areaPath } from "@/redux/types/company";
 import { Team, TeamRole } from "@/redux/types/team";
+import type { RoundRef } from "@/redux/types/round";
 
 /* =================== Create / edit team =================== */
-export function TeamDialog({ open, team, onClose }: { open: boolean; team: Team | null; onClose: () => void }) {
+/** round: where a new team goes (default: the sector's current round) */
+export function TeamDialog({ open, team, round, onClose }: { open: boolean; team: Team | null; round?: RoundRef | null; onClose: () => void }) {
   const router = useRouter();
   const [createTeam, { isLoading: creating }] = useCreateTeamMutation();
   const [updateTeam, { isLoading: updating }] = useUpdateTeamMutation();
@@ -57,7 +59,7 @@ export function TeamDialog({ open, team, onClose }: { open: boolean; team: Team 
         toast.success("Team updated.");
         onClose();
       } else {
-        const created = await createTeam(data).unwrap();
+        const created = await createTeam({ ...data, round_id: round?.round_id }).unwrap();
         toast.success("Team created. Now add its members.");
         onClose();
         router.push(`/teams/${created.team_id}`);
@@ -71,7 +73,7 @@ export function TeamDialog({ open, team, onClose }: { open: boolean; team: Team 
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{team ? "Edit team" : "New team"}</DialogTitle>
+          <DialogTitle>{team ? "Edit team" : round ? `New team in ${round.name}` : "New team"}</DialogTitle>
           <DialogDescription>The code is a short reference, e.g. the team number used in the license list.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -105,18 +107,20 @@ export function TeamDialog({ open, team, onClose }: { open: boolean; team: Team 
 export function AddMemberDialog({
   open,
   teamId,
+  roundName,
   onClose,
   onCreateNew,
 }: {
   open: boolean;
   teamId: string;
+  roundName?: string;
   onClose: () => void;
   /** Open the Create User form with this team filled in */
   onCreateNew?: () => void;
 }) {
   const [user, setUser] = useState<SelectOption | null>(null);
   const [role, setRole] = useState<TeamRole>("leader");
-  const { data: users = [], isLoading: usersLoading } = useGetAssignableUsersQuery(undefined, { skip: !open });
+  const { data: users = [], isLoading: usersLoading } = useGetAssignableUsersQuery({ team_id: teamId }, { skip: !open });
   const [addMember, { isLoading }] = useAddTeamMemberMutation();
 
   useEffect(() => {
@@ -125,7 +129,7 @@ export function AddMemberDialog({
     setRole("leader");
   }, [open]);
 
-  // A person can be in one team only: those already in a team are listed separately
+  // One team per person in a round: those already in a team of this round are listed separately
   const free = useMemo(() => users.filter((u) => !u.current_team), [users]);
   const taken = useMemo(() => users.filter((u) => u.current_team && u.current_team.team_id !== teamId), [users, teamId]);
   const options = useMemo<SelectOption[]>(
@@ -149,7 +153,7 @@ export function AddMemberDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add member</DialogTitle>
-          <DialogDescription>Choose a user who is not in a team yet. A person can be in only one team.</DialogDescription>
+          <DialogDescription>Choose a user who has no team in {roundName ?? "this round"} yet. A person can be in only one team per round; their team in another round stays as it is.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
@@ -168,7 +172,7 @@ export function AddMemberDialog({
           </label>
           {taken.length > 0 && (
             <details className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              <summary className="cursor-pointer">{taken.length} people are already in another team</summary>
+              <summary className="cursor-pointer">{taken.length === 1 ? "1 person is" : `${taken.length} people are`} already in another team of {roundName ?? "this round"}</summary>
               <ul className="mt-2 space-y-0.5">
                 {taken.map((u) => (
                   <li key={u.user_id}>
@@ -176,7 +180,7 @@ export function AddMemberDialog({
                   </li>
                 ))}
               </ul>
-              <p className="mt-2">To move someone, remove them from their team first.</p>
+              <p className="mt-2">To move someone, remove them from that team first.</p>
             </details>
           )}
           {onCreateNew && (
@@ -205,11 +209,13 @@ export function AddMemberDialog({
 export function AddLicensesDialog({
   open,
   teamId,
+  roundId,
   existingIds,
   onClose,
 }: {
   open: boolean;
   teamId: string;
+  roundId: string;
   existingIds: string[];
   onClose: () => void;
 }) {
@@ -266,7 +272,10 @@ export function AddLicensesDialog({
           {rows.length === 0 ? (
             <p className="p-6 text-center text-sm text-slate-500">No licenses found.</p>
           ) : (
-            rows.map((l) => (
+            rows.map((l) => {
+              // Only teams of this round matter: every round gives out the licenses anew
+              const others = (l.teams ?? []).filter((t) => t.round?.round_id === roundId);
+              return (
               <label key={l.license_id} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-slate-50">
                 <input type="checkbox" checked={selected.has(l.license_id)} onChange={() => toggle(l.license_id)} className="mt-1 h-4 w-4 accent-primary" />
                 <span className="min-w-0 flex-1 text-sm">
@@ -275,10 +284,11 @@ export function AddLicensesDialog({
                     {l.license_number} · {LICENSE_TYPE_LABEL[l.license_type]}
                   </span>
                   {l.areas.length > 0 && <span className="block text-xs text-slate-500">{l.areas.map(areaPath).join("; ")}</span>}
-                  {!!l.teams?.length && <span className="block text-xs text-amber-700">Already with {l.teams.map((t) => t.name).join(", ")}</span>}
+                  {!!others.length && <span className="block text-xs text-amber-700">Already with {others.map((t) => t.name).join(", ")} in this round</span>}
                 </span>
               </label>
-            ))
+              );
+            })
           )}
         </div>
         <DialogFooter>

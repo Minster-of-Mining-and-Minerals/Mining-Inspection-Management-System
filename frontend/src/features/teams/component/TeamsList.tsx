@@ -2,26 +2,51 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Check, Crown, List, Map as MapIcon, Plus, Search, Users } from "lucide-react";
+import { Check, Copy, Crown, List, Map as MapIcon, Plus, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import Loading01 from "@/features/template/component/Loading/Loading01";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useGetTeamsQuery } from "@/redux/api/teamApi";
+import { useGetRoundsQuery } from "@/redux/api/roundApi";
 import { memberName } from "@/redux/types/team";
 import { TeamDialog } from "./TeamDialogs";
-import { SectorFilter } from "@/components/common/SectorFilter";
+import { SectorFilter, useSectorFilter } from "@/components/common/SectorFilter";
+import { CopyTeamsDialog, RoundChip } from "@/features/inspections/component/RoundDialogs";
 import TeamsMap from "./TeamsMap";
 
-/** Teams: cards with current members and how many licenses each covers; or a map of the areas each team covers. */
+/**
+ * Teams of one inspection round (each round has its own): cards with current members and how many licenses each covers;
+ * or a map of the areas each team covers.
+ */
 export default function TeamsList() {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const view = sp.get("view") === "map" ? "map" : "list";
-  const setView = (v: "list" | "map") => router.replace(v === "map" ? `${pathname}?view=map` : pathname, { scroll: false });
+  const roundParam = sp.get("round");
+  const go = (next: { view?: "list" | "map"; round?: string | null }) => {
+    // The map's own filters are kept only while on the map
+    const q = new URLSearchParams(next.view ? "" : sp.toString());
+    if ((next.view ?? view) === "map") q.set("view", "map");
+    const r = next.round !== undefined ? next.round : roundParam;
+    if (r) q.set("round", r);
+    else q.delete("round");
+    const s = q.toString();
+    router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
+  };
+  const setView = (v: "list" | "map") => go({ view: v });
   const { check } = usePermissions();
-  const canCreate = check({ allPermissions: ["TEAMS:CREATE"] });
+  const { isCentral, filtering } = useSectorFilter();
+  const allSectors = isCentral && !filtering;
+  const { data: rounds = [], isLoading: roundsLoading } = useGetRoundsQuery();
+  // Rounds to choose from; the sector's current one first shown. With all sectors: teams of every round
+  const roundOptions = allSectors ? rounds.filter((r) => r.number > 1 || r.teams > 0) : rounds;
+  const round = roundParam === "all" ? null : (rounds.find((r) => r.round_id === roundParam) ?? (allSectors ? null : (rounds.find((r) => r.is_current) ?? rounds[0] ?? null)));
+  const roundOpen = round?.status !== "closed";
+  const canCreate = check({ allPermissions: ["TEAMS:CREATE"] }) && roundOpen;
+  const canCopy = !!round && roundOpen && check({ allPermissions: ["ROUNDS:UPDATE", "TEAMS:CREATE", "TEAMS:MANAGE_MEMBERS"] }) && rounds.some((r) => r.round_id !== round.round_id && r.sector_node_id === round.sector_node_id && r.teams > 0);
+  const [copying, setCopying] = useState(false);
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [showInactive, setShowInactive] = useState(false);
@@ -32,14 +57,13 @@ export default function TeamsList() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const { data, isLoading, isFetching, isError } = useGetTeamsQuery({
-    search: debounced || undefined,
-    is_active: showInactive ? undefined : true,
-    limit: 100,
-  });
+  const { data, isLoading, isFetching, isError } = useGetTeamsQuery(
+    { search: debounced || undefined, is_active: showInactive ? undefined : true, round_id: round?.round_id, limit: 100 },
+    { skip: roundsLoading },
+  );
   const teams = data?.data ?? [];
 
-  if (isLoading) return <Loading01 />;
+  if (isLoading || roundsLoading) return <Loading01 />;
 
   // List | Map (full width on a phone)
   const viewSwitch = (
@@ -63,29 +87,60 @@ export default function TeamsList() {
     </div>
   );
 
+  // Which round's teams (nothing to choose with a single round)
+  const roundSelect = roundOptions.length > 1 && (
+    <select
+      aria-label="Round"
+      className="order-last h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-medium text-slate-800 sm:order-none sm:w-auto sm:max-w-60"
+      value={round?.round_id ?? "all"}
+      onChange={(e) => go({ round: e.target.value })}
+    >
+      <option value="all">All rounds</option>
+      {roundOptions.map((r) => (
+        <option key={r.round_id} value={r.round_id}>
+          {r.name}
+          {allSectors ? ` · ${r.sector_name}` : ""}
+          {r.is_current ? " (current)" : r.status === "closed" ? " (closed)" : ""}
+        </option>
+      ))}
+    </select>
+  );
+
   return (
     <div className="space-y-4">
       {/* Row 1: the title and the page's one main action */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-primary">Teams</h1>
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold text-primary">
+            Teams{round && roundOptions.length > 1 ? ` · ${round.name}` : ""}
+            {round && roundOptions.length > 1 && <RoundChip state={round.state} />}
+          </h1>
           <p className="text-sm text-slate-500">
             {view === "map" ? "Which areas each team covers, and how far they are." : "Inspection teams, their members and the licenses each team covers."}
           </p>
         </div>
-        {canCreate && (
-          <Button onClick={() => setCreating(true)} className="shrink-0 gap-2" aria-label="New team">
-            <Plus className="h-4 w-4" /> <span className="hidden sm:inline">New team</span>
-          </Button>
-        )}
+        <div className="flex shrink-0 gap-2">
+          {canCopy && (
+            <Button variant="outline" onClick={() => setCopying(true)} className="gap-2" aria-label="Copy teams from another round">
+              <Copy className="h-4 w-4" /> <span className="hidden sm:inline">Copy teams</span>
+            </Button>
+          )}
+          {canCreate && (
+            <Button onClick={() => setCreating(true)} className="gap-2" aria-label="New team">
+              <Plus className="h-4 w-4" /> <span className="hidden sm:inline">New team</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Row 2: one toolbar. List: switch · search · sector · inactive. Map: switch · sector, then the map's own search and filters */}
       {view === "map" ? (
         <TeamsMap
+          roundId={round?.round_id}
           lead={
             <>
               {viewSwitch}
+              {roundSelect}
               <SectorFilter className="order-last w-full sm:order-none sm:w-44" />
             </>
           }
@@ -93,6 +148,7 @@ export default function TeamsList() {
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           {viewSwitch}
+          {roundSelect}
           <div className="relative min-w-0 flex-1 sm:max-w-[16rem]">
             <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input aria-label="Search team or member" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Team or member" className="bg-white pl-9" />
@@ -112,7 +168,9 @@ export default function TeamsList() {
       {view === "map" ? null : isError ? (
         <p className="py-10 text-center text-red-600">Could not load teams.</p>
       ) : teams.length === 0 ? (
-        <p className="py-10 text-center text-sm text-slate-500">No teams found.</p>
+        <p className="py-10 text-center text-sm text-slate-500">
+          {round && !round.teams ? `${round.name} has no teams yet.${canCopy ? " Copy them from another round, or add new ones." : ""}` : "No teams found."}
+        </p>
       ) : (
         <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 ${isFetching ? "opacity-60" : ""}`}>
           {teams.map((t) => (
@@ -125,6 +183,12 @@ export default function TeamsList() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold text-primary">{t.name}</p>
+                  {!round && roundOptions.length > 1 && (
+                    <p className="text-xs font-medium text-slate-600">
+                      {t.round?.name}
+                      {allSectors && t.sector ? ` · ${t.sector.name}` : ""}
+                    </p>
+                  )}
                   {t.description && <p className="line-clamp-1 text-xs text-slate-500">{t.description}</p>}
                 </div>
                 {!t.is_active && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Inactive</span>}
@@ -146,7 +210,8 @@ export default function TeamsList() {
         </div>
       )}
 
-      <TeamDialog open={creating} team={null} onClose={() => setCreating(false)} />
+      <TeamDialog open={creating} team={null} round={round} onClose={() => setCreating(false)} />
+      {copying && round && <CopyTeamsDialog round={round} rounds={rounds} onClose={() => setCopying(false)} />}
     </div>
   );
 }

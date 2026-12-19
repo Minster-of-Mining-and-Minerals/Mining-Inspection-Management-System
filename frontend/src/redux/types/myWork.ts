@@ -2,6 +2,7 @@
 import type { LicenseTypeKey } from "./form";
 import type { Frequency } from "./inspection";
 import type { LicenseBoundary } from "@/utils/licenseArea";
+import type { RoundRef } from "./round";
 
 export interface MyTeamMember {
   team_member_id: string;
@@ -18,6 +19,7 @@ export interface MyTeamMember {
 
 export interface MyTeam {
   team: { team_id: string; name: string; code: string | null; is_active: boolean };
+  round: Pick<RoundRef, "round_id" | "name" | "state">;
   my_role: "leader" | "member";
   members: MyTeamMember[];
   license_count: number;
@@ -72,6 +74,7 @@ export interface TeamStats {
 
 export interface MyStats {
   team: { team_id: string; name: string };
+  round: Pick<RoundRef, "round_id" | "name" | "state">;
   overall: TeamStats;
   this_month: TeamStats;
   me: { submitted: number; late: number; returned: number; avg_score: number | null };

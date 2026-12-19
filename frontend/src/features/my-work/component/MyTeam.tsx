@@ -5,6 +5,7 @@ import { Building2, Crown, Mail, Phone, UsersRound } from "lucide-react";
 import Loading01 from "@/features/template/component/Loading/Loading01";
 import { useGetMyTeamQuery } from "@/redux/api/myWorkApi";
 import { formatCalendarDate } from "@/utils/date";
+import { useMyRound } from "./RoundPicker";
 
 const initials = (name: string) =>
   name
@@ -16,7 +17,8 @@ const initials = (name: string) =>
 
 /** The signed-in user's team: leader, members and how to reach them. */
 export default function MyTeam() {
-  const { data, isLoading, isError } = useGetMyTeamQuery();
+  const { roundId, picker } = useMyRound();
+  const { data, isLoading, isError } = useGetMyTeamQuery(roundId ? { round_id: roundId } : undefined);
   if (isLoading) return <Loading01 />;
   if (isError) return <p className="py-10 text-center text-red-600">Could not load your team.</p>;
   if (!data)
@@ -33,12 +35,15 @@ export default function MyTeam() {
         <div>
           <h1 className="text-2xl font-bold text-primary">{data.team.name}</h1>
           <p className="text-sm text-slate-500">
-            {data.members.length} member{data.members.length === 1 ? "" : "s"} · you are the {data.my_role === "leader" ? "team leader" : "a member"}
+            {data.round.name} · {data.members.length} member{data.members.length === 1 ? "" : "s"} · you are {data.my_role === "leader" ? "the team leader" : "a member"}
           </p>
         </div>
-        <Link href="/my-companies" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-primary hover:shadow-sm">
-          <Building2 className="h-4 w-4" /> {data.company_count} companies · {data.license_count} licenses
-        </Link>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          {picker}
+          <Link href="/my-companies" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-primary hover:shadow-sm">
+            <Building2 className="h-4 w-4" /> {data.company_count} companies · {data.license_count} licenses
+          </Link>
+        </div>
       </div>
 
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

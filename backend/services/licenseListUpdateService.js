@@ -92,7 +92,7 @@ async function readList(file) {
  * @returns {Promise<{ stats: object, report: object[], reportFile: string|null }>}
  */
 async function updateFromLicenseList({ listFile, coordsFile = null, contactsFile = null, sectorId = MOM_SECTOR_ID, dryRun = false, reportDir = DEFAULT_REPORT_DIR }) {
-  const { Company, CompanyLicense, Mineral, AdminArea, AreaAlias, Team, TeamMember, TeamLicense, User, UserRoles, Role, UserType, Inspection, InspectionEvent, sequelize } = db;
+  const { Company, CompanyLicense, Mineral, AdminArea, AreaAlias, Team, TeamMember, TeamLicense, User, UserRoles, Role, UserType, InspectionRound, InspectionSchedule, Inspection, InspectionEvent, sequelize } = db;
   const list = await readList(listFile);
   const coords = coordsFile ? await readLicenseCoordinates(coordsFile) : { licenses: new Map(), problems: [] };
   const contactFor = await loadContactBook(contactsFile);
@@ -149,12 +149,15 @@ async function updateFromLicenseList({ listFile, coordsFile = null, contactsFile
       return company;
     };
 
+    // The list is the plan of Round 1: teams, people and tasks of later rounds are left alone
+    const round = await InspectionRound.firstOf(sectorId, t);
+    const ofRound = { round_id: round.round_id };
     const teamCache = new Map();
     const teamFor = async (code) => {
       if (teamCache.has(code)) return teamCache.get(code);
-      let team = await Team.findOne({ where: { ...sector, code }, transaction: t });
+      let team = await Team.findOne({ where: { ...sector, ...ofRound, code }, transaction: t });
       if (!team) {
-        team = await Team.create({ ...sector, code, name: `Team ${code}` }, { transaction: t });
+        team = await Team.create({ ...sector, ...ofRound, code, name: `Team ${code}` }, { transaction: t });
         note("", "", "", "Team added", team.name);
       }
       teamCache.set(code, team);
@@ -314,11 +317,11 @@ async function updateFromLicenseList({ listFile, coordsFile = null, contactsFile
 
       /* team */
       const team = row.team ? await teamFor(row.team) : null;
-      const links = await TeamLicense.findAll({ where: { license_id: license.license_id }, transaction: t });
+      const links = await TeamLicense.findAll({ where: { license_id: license.license_id }, include: [{ model: Team, as: "team", attributes: [], where: ofRound, required: true }], transaction: t });
       const linkedTeams = links.map((l) => l.team_id);
       if (!sameSet(linkedTeams, team ? [team.team_id] : [])) {
         const names = (await Team.findAll({ where: { team_id: linkedTeams }, attributes: ["name"], transaction: t })).map((x) => x.name);
-        await TeamLicense.destroy({ where: { license_id: license.license_id, ...(team && { team_id: { [Op.ne]: team.team_id } }) }, transaction: t });
+        await TeamLicense.destroy({ where: { license_id: license.license_id, team_id: linkedTeams.filter((id) => id !== team?.team_id) }, transaction: t });
         if (team) await TeamLicense.findOrCreate({ where: { team_id: team.team_id, license_id: license.license_id }, defaults: { team_id: team.team_id, license_id: license.license_id }, transaction: t });
         stats.teamChanges++;
         note(r, row.company, license.license_number, team ? "Team changed" : "Team removed", `${names.join(", ") || "no team"} → ${team ? team.name : "no team"}${row.comment ? ` (${row.comment})` : ""}`);
@@ -328,6 +331,7 @@ async function updateFromLicenseList({ listFile, coordsFile = null, contactsFile
       // Tasks nobody has started go with the license to its new team
       const tasks = await Inspection.findAll({
         where: { license_id: license.license_id, status: "todo", team_id: team ? { [Op.or]: [{ [Op.ne]: team.team_id }, { [Op.is]: null }] } : { [Op.ne]: null } },
+        include: [{ model: InspectionSchedule, as: "schedule", attributes: [], where: ofRound, required: true }],
         transaction: t,
       });
       for (const task of tasks) {
@@ -370,7 +374,7 @@ async function updateFromLicenseList({ listFile, coordsFile = null, contactsFile
     for (const [code, people] of peopleOfTeam) {
       const team = await teamFor(code);
       for (const user of people.values()) {
-        const current = await TeamMember.findOne({ where: { user_id: user.user_id, left_on: null }, include: [{ model: Team, as: "team", attributes: ["name"] }], transaction: t });
+        const current = await TeamMember.findOne({ where: { user_id: user.user_id, ...ofRound, left_on: null }, include: [{ model: Team, as: "team", attributes: ["name"] }], transaction: t });
         if (current?.team_id === team.team_id) continue;
         if (current) {
           await current.update({ left_on: today(), role: "member" }, { transaction: t });
@@ -397,7 +401,7 @@ async function updateFromLicenseList({ listFile, coordsFile = null, contactsFile
       if (!seenKeys.has(key)) note("", c.company, c.number, "Coordinates for a license not in the list", "Not used.");
     }
     const emptyTeams = await Team.findAll({
-      where: { ...sector, is_active: true, team_id: { [Op.notIn]: sequelize.literal("(SELECT team_id FROM team_licenses)") } },
+      where: { ...sector, ...ofRound, is_active: true, team_id: { [Op.notIn]: sequelize.literal("(SELECT team_id FROM team_licenses)") } },
       attributes: ["name"],
       transaction: t,
     });

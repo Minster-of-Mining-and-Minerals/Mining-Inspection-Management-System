@@ -111,7 +111,7 @@ module.exports = {
     const { addUserToTeam } = require("../services/teamMembershipService");
     const { generateForSchedule } = require("../services/scheduleService");
     const { localToday } = require("../utils/scheduleDates");
-    const { User, UserRoles, UserType, Role, Team, TeamLicense, Company, CompanyLicense, Mineral, AdminArea, Form, FormVersion, FormAssignment, InspectionSchedule, SectorNode } = db;
+    const { User, UserRoles, UserType, Role, Team, TeamLicense, Company, CompanyLicense, Mineral, AdminArea, Form, FormVersion, FormAssignment, InspectionSchedule, InspectionRound, SectorNode } = db;
 
     const { value: definition, errors } = validateDefinition(sample.definition, { forPublish: true });
     if (errors.length) throw new Error(`The sample form definition is invalid:\n${errors.join("\n")}`);
@@ -167,9 +167,10 @@ module.exports = {
         const adminId = users.admin.user_id;
 
         /* ---------- team (joining gives the inspector / team_leader roles) ---------- */
+        const round = await InspectionRound.firstOf(s.sector_node_id, t);
         const [team] = await Team.findOrCreate({
-          where: { ...sector, code: "1" },
-          defaults: { ...sector, code: "1", name: "Team 1", description: `${s.label} field inspection team`, created_by: adminId },
+          where: { ...sector, round_id: round.round_id, code: "1" },
+          defaults: { ...sector, round_id: round.round_id, code: "1", name: "Team 1", description: `${s.label} field inspection team`, created_by: adminId },
           transaction: t,
         });
         for (const u of s.users.filter((x) => x.team)) {

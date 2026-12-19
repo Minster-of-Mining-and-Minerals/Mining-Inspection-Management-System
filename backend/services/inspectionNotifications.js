@@ -18,6 +18,7 @@
 const { QueryTypes, Op } = require("sequelize");
 const { v4: uuidv4 } = require("uuid");
 const db = require("../models");
+const { closedRoundSql } = require("../utils/roundSql");
 const { ROOT_SECTOR_ID } = require("../utils/sectorConstants");
 
 const q = (sql, replacements = {}, transaction) => db.sequelize.query(sql, { replacements, type: QueryTypes.SELECT, transaction });
@@ -275,14 +276,14 @@ const sectionsClosed = (opening, waitingIds, actorId) =>
     return n;
   });
 
-/** New tasks of one round (scheduleService): one summary per team. createdSince: when the tasks were created. */
+/** New tasks of a schedule (scheduleService): one summary per team. createdSince: when the tasks were created. */
 const roundStarted = (scheduleId, occurrenceDate, createdSince) =>
   safely("round", async () => {
     const rows = await q(
-      `SELECT i.team_id, COUNT(*)::int AS n, MIN(i.due_at) AS due_at, s.name AS schedule
-         FROM inspections i JOIN inspection_schedules s ON s.schedule_id = i.schedule_id
+      `SELECT i.team_id, COUNT(*)::int AS n, MIN(i.due_at) AS due_at, s.name AS schedule, r.name AS round
+         FROM inspections i JOIN inspection_schedules s ON s.schedule_id = i.schedule_id JOIN inspection_rounds r ON r.round_id = s.round_id
         WHERE i.schedule_id = :scheduleId AND i.occurrence_date = :occurrenceDate AND i.created_at >= :createdSince AND i.team_id IS NOT NULL
-        GROUP BY i.team_id, s.name`,
+        GROUP BY i.team_id, s.name, r.name`,
       { scheduleId, occurrenceDate, createdSince },
     );
     let n = 0;
@@ -290,13 +291,13 @@ const roundStarted = (scheduleId, occurrenceDate, createdSince) =>
       n += await send(await teamMembers(r.team_id), {
         type: "ROUND_STARTED",
         title: "New inspection tasks",
-        message: `${r.n} new task${r.n === 1 ? "" : "s"} for your team (${r.schedule}), due by ${lastDay(r.due_at)}.`,
+        message: `${r.n} new task${r.n === 1 ? "" : "s"} for your team (${r.round}: ${r.schedule}), due by ${lastDay(r.due_at)}.`,
         entityType: "tasks",
       });
     return n;
   });
 
-/** Daily: due within 2 days, and overdue. Each task is reminded once of each; one summary per team. */
+/** Daily: due within 2 days, and overdue. Each task is reminded once of each; one summary per team. Not for closed rounds. */
 const sendDueReminders = (now = new Date()) =>
   safely("reminders", async () => {
     let n = 0;
@@ -306,7 +307,7 @@ const sendDueReminders = (now = new Date()) =>
       ["overdue", { due_at: { [Op.lte]: now }, overdue_notified_at: null }, "overdue_notified_at"],
     ]) {
       const tasks = await db.Inspection.findAll({
-        where: { ...where, status: { [Op.ne]: "submitted" }, team_id: { [Op.ne]: null } },
+        where: { ...where, status: { [Op.ne]: "submitted" }, team_id: { [Op.ne]: null }, [Op.and]: [db.sequelize.literal(`NOT ${closedRoundSql('"Inspection"')}`)] },
         attributes: ["inspection_id", "team_id", "due_at"],
         include: [{ model: db.Company, as: "company", attributes: ["name"] }],
       });

@@ -236,6 +236,7 @@ export default function CompanyDetail() {
                             <a {...go(`/teams/${t.team_id}`)} className="text-primary hover:underline">
                               {t.name}
                             </a>
+                            {t.round && <span className="font-normal text-slate-500"> ({t.round.name})</span>}
                           </span>
                         ))
                       ) : (
@@ -296,6 +297,8 @@ type RecentInspection = NonNullable<CompanyLicense["inspections"]>["recent"][num
 const statusOf = (t: RecentInspection): [string, string] =>
   t.status === "submitted"
     ? [t.is_late ? "Submitted late" : "Submitted", t.is_late ? "bg-amber-100 text-amber-900" : "bg-green-100 text-green-800"]
+    : t.round_closed
+      ? ["Not submitted", "bg-slate-200 text-slate-700"]
     : new Date(t.due_at) < new Date()
       ? ["Overdue", "bg-red-100 text-red-800"]
       : t.status === "in_progress"
@@ -330,6 +333,7 @@ function LicenseInspections({ license: l, go }: { license: CompanyLicense; go: (
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-slate-900">{t.team ? `${t.status === "submitted" ? "Done by" : "Given to"} ${t.team.name}` : "Not given to a team"}</span>
                       <span className="block truncate text-xs text-slate-500">
+                        {t.round_name ? `${t.round_name} · ` : ""}
                         {t.status === "submitted" && t.submitted_at ? `Submitted ${formatCalendarDate(localDay(t.submitted_at))}` : `Due ${formatCalendarDate(lastDay(t.due_at))}`}
                         {t.form_name ? ` · ${t.form_name}` : ""}
                       </span>

@@ -16,9 +16,10 @@ import { SectorFilter } from "@/components/common/SectorFilter";
 import { getSelectedSectorId } from "@/lib/sectorSelection";
 import { resolveApiBaseUrl } from "@/utils/apiUrl";
 
-export type FilterKey = "region_id" | "team_id" | "submitted_by" | "company_id" | "license_type" | "form_id" | "schedule_id" | "date_field" | "from" | "to";
+export type FilterKey = "round_id" | "region_id" | "team_id" | "submitted_by" | "company_id" | "license_type" | "form_id" | "schedule_id" | "date_field" | "from" | "to";
 type Option = { id: string; name: string };
 export interface FilterOptions {
+  rounds?: Option[];
   regions?: Option[];
   teams?: Option[];
   inspectors?: Option[];
@@ -67,12 +68,20 @@ function Group({ title, columns, children }: { title: string; columns: 1 | 2; ch
   );
 }
 
+/** The round filter is shown once there is more than one round */
+const hasRounds = (o?: FilterOptions) => (o?.rounds?.length ?? 0) > 1;
+
 /** The grouped fields of the phone sheet. */
 function FilterFields({ values: v, options: o, onChange, columns }: Props & { columns: 1 | 2 }) {
   const wide = columns === 2;
   return (
     <div className="space-y-4">
       <Group title="Where & who" columns={columns}>
+        {hasRounds(o) && (
+          <Field label="Round" wide={wide}>
+            <Pick label="Round" value={v.round_id} list={o?.rounds} onChange={(x) => onChange({ round_id: x, team_id: undefined })} />
+          </Field>
+        )}
         <Field label="Region">
           <Pick label="Region" value={v.region_id} list={o?.regions} onChange={(x) => onChange({ region_id: x })} />
         </Field>
@@ -117,7 +126,12 @@ export function FilterBar({ values: v, options: o, onChange, onClear }: Props) {
   return (
     <section aria-label="Filters" className="hidden space-y-3 rounded-xl border border-slate-200 bg-white p-3 lg:block">
       <div className="flex items-end gap-3">
-        <div className="grid min-w-0 flex-1 grid-cols-4 gap-3">
+        <div className={`grid min-w-0 flex-1 gap-3 ${hasRounds(o) ? "grid-cols-5" : "grid-cols-4"}`}>
+          {hasRounds(o) && (
+            <Field label="Round">
+              <Pick label="Round" value={v.round_id} list={o?.rounds} onChange={(x) => onChange({ round_id: x, team_id: undefined })} />
+            </Field>
+          )}
           <Field label="Region">
             <Pick label="Region" value={v.region_id} list={o?.regions} onChange={(x) => onChange({ region_id: x })} />
           </Field>

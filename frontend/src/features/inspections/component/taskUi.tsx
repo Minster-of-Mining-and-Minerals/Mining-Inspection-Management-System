@@ -35,13 +35,15 @@ export const describeFrequency = (s: Pick<SchedulePayload, "frequency" | "weekda
 export const describeDue = (days: number) => (days === 1 ? "due the same day" : `due within ${days} days`);
 
 export const describeTarget = (s: Pick<Schedule, "target_type" | "license_type"> & { license_count?: number }) =>
-  s.target_type === "assigned"
+  s.target_type === "teams"
+    ? "Licenses of this round’s teams"
+    : s.target_type === "assigned"
     ? "Everyone the checklist applies to"
     : s.target_type === "license_type"
       ? `All ${s.license_type} licenses`
       : `${s.license_count ?? "Chosen"} chosen license${s.license_count === 1 ? "" : "s"}`;
 
-/** To do / In progress / Overdue / Submitted / Submitted late */
+/** To do / In progress / Overdue / Submitted / Submitted late; Not submitted once its round is closed */
 const DOT: Record<string, string> = {
   "bg-amber-100 text-amber-800": "bg-amber-500 text-amber-800",
   "bg-green-100 text-green-800": "bg-green-600 text-green-800",
@@ -51,12 +53,14 @@ const DOT: Record<string, string> = {
   "bg-slate-100 text-slate-700": "bg-slate-400 text-slate-700",
 };
 
-export function TaskStatusBadge({ task, className = "", dot }: { task: Pick<TaskListItem, "status" | "is_overdue" | "is_late" | "return_count">; className?: string; dot?: boolean }) {
+export function TaskStatusBadge({ task, className = "", dot }: { task: Pick<TaskListItem, "status" | "is_overdue" | "is_late" | "return_count" | "round_closed">; className?: string; dot?: boolean }) {
   const [label, tone] =
     task.status === "submitted"
       ? task.is_late
         ? ["Submitted late", "bg-amber-100 text-amber-800"]
         : ["Submitted", "bg-green-100 text-green-800"]
+      : task.round_closed
+        ? ["Not submitted", "bg-slate-100 text-slate-700"]
       : task.is_overdue
         ? [task.status === "in_progress" ? "Overdue · started" : "Overdue", "bg-red-100 text-red-700"]
         : task.status === "in_progress"

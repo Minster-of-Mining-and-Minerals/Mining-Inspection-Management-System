@@ -151,11 +151,11 @@ export function OpenSectionsDialog({ inspectionId, scheduleId, occurrenceDate, t
 
   const scopes: { key: UiScope; label: string; hint: string; show: boolean; badge?: number }[] = [
     { key: "inspection", label: "This inspection", hint: "Only this license", show: !!inspectionId },
-    { key: "licenses", label: "Chosen licenses", hint: "Pick them from this round", show: inRound },
-    { key: "round", label: "All in this round", hint: "Every submitted inspection of the round", show: inRound },
-    { key: "team", label: "All of a team", hint: "In this round", show: inRound },
-    { key: "region", label: "All in a region", hint: "In this round", show: inRound },
-    { key: "remaining", label: "Not open yet", hint: "Submitted inspections of this round not already open for these sections", show: showRemaining || scope === "remaining", badge: remaining.length },
+    { key: "licenses", label: "Chosen licenses", hint: "Pick them from this date’s tasks", show: inRound },
+    { key: "round", label: "All of this date", hint: "Every submitted inspection of this date’s tasks", show: inRound },
+    { key: "team", label: "All of a team", hint: "Among this date’s tasks", show: inRound },
+    { key: "region", label: "All in a region", hint: "Among this date’s tasks", show: inRound },
+    { key: "remaining", label: "Not open yet", hint: "Submitted inspections of this date not already open for these sections", show: showRemaining || scope === "remaining", badge: remaining.length },
   ];
 
   return (
@@ -174,7 +174,7 @@ export function OpenSectionsDialog({ inspectionId, scheduleId, occurrenceDate, t
         <div className="space-y-5">
           {/* 1. Which inspections */}
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-sm font-semibold text-slate-900">1. Which submitted inspections{inRound ? ` · round of ${formatCalendarDate(occurrenceDate)}` : ""}</legend>
+            <legend className="mb-1 text-sm font-semibold text-slate-900">1. Which submitted inspections{inRound ? ` · tasks of ${formatCalendarDate(occurrenceDate)}` : ""}</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {scopes
                 .filter((s) => s.show)
@@ -244,7 +244,7 @@ export function OpenSectionsDialog({ inspectionId, scheduleId, occurrenceDate, t
                       </label>
                     </li>
                   ))}
-                  {!shown.length && <li className="px-3 py-4 text-center text-sm text-slate-500">{isFetching ? "Loading…" : "No submitted inspections in this round."}</li>}
+                  {!shown.length && <li className="px-3 py-4 text-center text-sm text-slate-500">{isFetching ? "Loading…" : "No submitted inspections on this date."}</li>}
                 </ul>
               </div>
             )}
@@ -379,11 +379,11 @@ export const stateOf = (o: SectionOpening) =>
         ? { text: `Closed${o.closer ? ` by ${o.closer.full_name}` : ""}`, cls: "bg-slate-100 text-slate-700" }
         : { text: "Closed at the deadline", cls: "bg-slate-100 text-slate-700" };
 
-/** What an opening covers: "round of Nov 12", "Team 3", "one inspection"… */
+/** What an opening covers: "tasks of Nov 12", "Team 3", "one inspection"… */
 const scopeText = (o: SectionOpening) => {
   const d = o.scope_details;
-  const round = d?.occurrence_date ? `round of ${formatCalendarDate(d.occurrence_date)}` : null;
-  const by = { inspection: "one inspection", licenses: "chosen licenses", round: "all in the round", team: "one team", region: d?.region_name ?? "one region" }[o.scope];
+  const round = d?.occurrence_date ? `tasks of ${formatCalendarDate(d.occurrence_date)}` : null;
+  const by = { inspection: "one inspection", licenses: "chosen licenses", round: "all of that date", team: "one team", region: d?.region_name ?? "one region" }[o.scope];
   return [o.schedule?.name, round, by].filter(Boolean).join(" · ");
 };
 

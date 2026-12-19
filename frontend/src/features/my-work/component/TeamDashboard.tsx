@@ -6,13 +6,15 @@ import Loading01 from "@/features/template/component/Loading/Loading01";
 import { useGetMyStatsQuery } from "@/redux/api/myWorkApi";
 import type { MyStats, TeamStats } from "@/redux/types/myWork";
 import { formatCalendarDate, formatDateTime } from "@/utils/date";
+import { useMyRound } from "./RoundPicker";
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 
 /** Dashboard for field teams: the team's and the signed-in inspector's own progress. */
 export default function TeamDashboard() {
   const router = useRouter();
-  const { data, isLoading, isError } = useGetMyStatsQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { roundId, picker } = useMyRound();
+  const { data, isLoading, isError } = useGetMyStatsQuery(roundId ? { round_id: roundId } : undefined, { refetchOnMountOrArgChange: true });
   if (isLoading) return <Loading01 />;
   if (isError) return <p className="py-10 text-center text-red-600">Could not load your progress.</p>;
   if (!data)
@@ -25,9 +27,14 @@ export default function TeamDashboard() {
 
   return (
     <div className="w-full space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-primary">Dashboard</h1>
-        <p className="text-sm text-slate-500">{data.team.name}: tasks and submissions. Only your team’s inspections are counted.</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-primary">Dashboard</h1>
+          <p className="text-sm text-slate-500">
+            {data.team.name} · {data.round.name}: tasks and submissions. Only your team’s inspections are counted.
+          </p>
+        </div>
+        {picker}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">

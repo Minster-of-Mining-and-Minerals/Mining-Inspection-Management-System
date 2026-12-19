@@ -12,6 +12,7 @@ const {
   pageMeta,
 } = require("../../services/companyQueryService");
 const { likeContains } = require("../../utils/search");
+const { overdueSql, closedRoundSql, inRoundSql } = require("../../utils/roundSql");
 
 const fail = (res, status, message, extra) => res.status(status).json({ success: false, message, ...extra });
 
@@ -124,13 +125,15 @@ const getCompanyById = async (req, res) => {
       ? await sequelize.query(
           `SELECT * FROM (
              SELECT i.license_id, i.inspection_id, i.status, i.occurrence_date, i.due_at, i.submitted_at, i.is_late,
-                    i.team_id, t.name AS team_name, f.name AS form_name,
+                    i.team_id, t.name AS team_name, f.name AS form_name, rd.name AS round_name, COALESCE(rd.status = 'closed', false) AS round_closed,
                     ROW_NUMBER() OVER (PARTITION BY i.license_id ORDER BY i.occurrence_date DESC, i.created_at DESC) AS rn,
                     COUNT(*) OVER (PARTITION BY i.license_id)::int AS total,
                     COUNT(*) FILTER (WHERE i.status = 'submitted') OVER (PARTITION BY i.license_id)::int AS submitted
                FROM inspections i
                LEFT JOIN teams t ON t.team_id = i.team_id
                LEFT JOIN forms f ON f.form_id = i.form_id
+               LEFT JOIN inspection_schedules sd ON sd.schedule_id = i.schedule_id
+               LEFT JOIN inspection_rounds rd ON rd.round_id = sd.round_id
               WHERE i.license_id IN (:ids)) x
             WHERE rn <= 3 ORDER BY license_id, rn`,
           { replacements: { ids }, type: sequelize.QueryTypes.SELECT },
@@ -374,7 +377,7 @@ const getLicenses = async (req, res) => {
 /**
  * GET /api/licenses/map — every matching license with its area (GeoJSON in WGS 84), company, team,
  * last inspection score and open / overdue tasks. Same filters as the company list, plus
- * team_id, red_zone=true and overdue=true. Licenses without a surveyed area come back with
+ * team_id, round_id (its teams and tasks; default: each license's newest team and task), red_zone=true and overdue=true. Licenses without a surveyed area come back with
  * boundary null (the page says how many are not on the map).
  */
 const getLicenseMap = async (req, res) => {
@@ -386,7 +389,16 @@ const getLicenseMap = async (req, res) => {
       where.push(`(c.name ILIKE :term OR c.name_am ILIKE :term OR c.tin ILIKE :term OR l.license_number ILIKE :term)`);
       r.term = likeContains(q.search);
     }
-    if (q.team_id === "none") where.push(`NOT EXISTS (SELECT 1 FROM team_licenses tl WHERE tl.license_id = l.license_id)`);
+    // One round: only its teams and its tasks
+    let teamRound = "";
+    let taskRound = "";
+    if (q.round_id) {
+      if (!isUuid(q.round_id)) return fail(res, 400, "Invalid round_id.");
+      teamRound = "AND tm.round_id = :round";
+      taskRound = `AND ${inRoundSql("i", ":round")}`;
+      r.round = q.round_id;
+    }
+    if (q.team_id === "none") where.push(`NOT EXISTS (SELECT 1 FROM team_licenses tl JOIN teams tm ON tm.team_id = tl.team_id ${teamRound} WHERE tl.license_id = l.license_id)`);
     else if (q.team_id) {
       if (!isUuid(q.team_id)) return fail(res, 400, "Invalid team_id.");
       where.push(`EXISTS (SELECT 1 FROM team_licenses tl WHERE tl.license_id = l.license_id AND tl.team_id = :team)`);
@@ -400,14 +412,14 @@ const getLicenseMap = async (req, res) => {
       r.sched = q.schedule_id;
     }
     if (q.red_zone === "true") where.push(`l.notes ILIKE '%red zone%'`);
-    if (q.overdue === "true") where.push(`EXISTS (SELECT 1 FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted' AND i.due_at < NOW())`);
+    if (q.overdue === "true") where.push(`EXISTS (SELECT 1 FROM inspections i WHERE i.license_id = l.license_id AND ${overdueSql("i")} ${taskRound})`);
     if (q.is_active === "true" || q.is_active === "false") where.push(`c.is_active = ${q.is_active === "true"}`);
 
     const [rows] = await sequelize.query(
       `SELECT l.license_id, l.license_number, l.license_type, l.status, l.boundary, l.center_lat, l.center_lng, l.notes,
               l.travel_mode, l.airport, l.mineral_text,
               c.company_id, c.name AS company_name, sec.name AS sector_name,
-              t.team_id, t.name AS team_name,
+              t.team_id, t.name AS team_name, t.round_name AS team_round,
               (SELECT string_agg(m.name, ', ' ORDER BY m.name) FROM license_minerals lm JOIN minerals m ON m.mineral_id = lm.mineral_id WHERE lm.license_id = l.license_id) AS minerals,
               (SELECT string_agg(DISTINCT COALESCE(g.name, p.name, a.name), ', ')
                  FROM license_areas la JOIN admin_areas a ON a.area_id = la.area_id
@@ -416,16 +428,17 @@ const getLicenseMap = async (req, res) => {
               (SELECT string_agg(a.name, ', ' ORDER BY a.name) FROM license_areas la JOIN admin_areas a ON a.area_id = la.area_id AND a.level = 'woreda' WHERE la.license_id = l.license_id) AS woreda,
               (SELECT i.score::float FROM inspections i WHERE i.license_id = l.license_id AND i.status = 'submitted' ORDER BY i.submitted_at DESC LIMIT 1) AS last_score,
               (SELECT MAX(i.submitted_at) FROM inspections i WHERE i.license_id = l.license_id AND i.status = 'submitted') AS last_inspected_at,
-              (SELECT COUNT(*)::int FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted') AS open_tasks,
-              (SELECT COUNT(*)::int FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted' AND i.due_at < NOW()) AS overdue_tasks,
-              tk.inspection_id AS task_id, tk.status AS task_status, tk.due_at AS task_due_at, tk.occurrence_date AS task_round, tk.submitted_at AS task_submitted_at
+              (SELECT COUNT(*)::int FROM inspections i WHERE i.license_id = l.license_id AND i.status <> 'submitted' AND NOT ${closedRoundSql("i")} ${taskRound}) AS open_tasks,
+              (SELECT COUNT(*)::int FROM inspections i WHERE i.license_id = l.license_id AND ${overdueSql("i")} ${taskRound}) AS overdue_tasks,
+              tk.inspection_id AS task_id, tk.status AS task_status, tk.due_at AS task_due_at, tk.occurrence_date AS task_round, tk.submitted_at AS task_submitted_at, COALESCE(tk.closed, false) AS task_closed
          FROM company_licenses l
          JOIN companies c ON c.company_id = l.company_id
          JOIN sector_nodes sec ON sec.sector_node_id = l.sector_node_id
-         LEFT JOIN LATERAL (SELECT tm.team_id, tm.name FROM team_licenses tl JOIN teams tm ON tm.team_id = tl.team_id
-                             WHERE tl.license_id = l.license_id ORDER BY tl.created_at LIMIT 1) t ON TRUE
-         LEFT JOIN LATERAL (SELECT i.inspection_id, i.status, i.due_at, i.occurrence_date, i.submitted_at FROM inspections i
-                             WHERE i.license_id = l.license_id ${taskSchedule}
+         LEFT JOIN LATERAL (SELECT tm.team_id, tm.name, tr.name AS round_name FROM team_licenses tl JOIN teams tm ON tm.team_id = tl.team_id ${teamRound}
+                             JOIN inspection_rounds tr ON tr.round_id = tm.round_id
+                             WHERE tl.license_id = l.license_id ORDER BY tr.number DESC, tl.created_at LIMIT 1) t ON TRUE
+         LEFT JOIN LATERAL (SELECT i.inspection_id, i.status, i.due_at, i.occurrence_date, i.submitted_at, ${closedRoundSql("i")} AS closed FROM inspections i
+                             WHERE i.license_id = l.license_id ${taskSchedule} ${taskRound}
                              ORDER BY i.occurrence_date DESC, i.created_at DESC LIMIT 1) tk ON TRUE
         WHERE ${where.join(" AND ")}
         ORDER BY c.name, l.license_number`,

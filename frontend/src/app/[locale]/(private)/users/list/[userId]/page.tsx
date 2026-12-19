@@ -144,11 +144,12 @@ const UserViewPage = () => {
                                         <a href={`/teams/${m.team.team_id}`} className="font-medium text-primary hover:underline">
                                             {m.team.name}
                                         </a>
+                                        {m.team.round && <span className="text-gray-600">{m.team.round.name}</span>}
                                         {m.role === "leader" && <span className="rounded-full bg-golden-dark/10 px-2 py-0.5 text-[11px] font-semibold text-golden-deep">Leader</span>}
                                         <span className="text-gray-500">
                                             {formatCalendarDate(m.joined_on)} – {m.left_on ? formatCalendarDate(m.left_on) : "now"}
                                         </span>
-                                        {!m.left_on && <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold text-green-800">Current</span>}
+                                        {!m.left_on && m.team.round?.status !== "closed" && <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold text-green-800">Current</span>}
                                     </li>
                                 ))}
                             </ul>

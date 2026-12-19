@@ -13,6 +13,8 @@ const { validate: isUuid } = require("uuid");
 const { sequelize } = require("../../models");
 const { placeOf } = require("../../services/placeService");
 const { scopeSql } = require("../../services/sectorScope");
+const { inRoundSql } = require("../../utils/roundSql");
+const { labelRepeatedTeams } = require("../../utils/teamLabels");
 const { byNaturalName } = require("../../utils/naturalOrder");
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
@@ -44,6 +46,10 @@ const filtersOf = (query, req) => {
       where.push(`${column} = :${param}`);
       r[param] = query[param];
     }
+  }
+  if (query.round_id && isUuid(query.round_id)) {
+    where.push(inRoundSql("i", ":round_id"));
+    r.round_id = query.round_id;
   }
   if (["exploration", "mining"].includes(query.license_type)) {
     where.push("l.license_type = :license_type");
@@ -135,17 +141,23 @@ const getSubmissionMap = async (req, res) => {
 const getSubmissionMapOptions = async (req, res) => {
   try {
     const s = scopeSql(req, "i");
-    const [teams, inspectors, forms, schedules, companies, regions] = await Promise.all([
-      q(`SELECT DISTINCT t.team_id AS id, t.name FROM inspections i JOIN teams t ON t.team_id = i.team_id WHERE i.status = 'submitted' AND ${s} ORDER BY t.name`),
+    const [teams, inspectors, forms, schedules, companies, regions, rounds] = await Promise.all([
+      q(`SELECT DISTINCT t.team_id AS id, t.name, rd.name AS round_name, ts.name AS sector_name FROM inspections i JOIN teams t ON t.team_id = i.team_id
+           JOIN inspection_rounds rd ON rd.round_id = t.round_id JOIN sector_nodes ts ON ts.sector_node_id = t.sector_node_id WHERE i.status = 'submitted' AND ${s} ORDER BY t.name`),
       q(`SELECT DISTINCT u.user_id AS id, u.full_name AS name FROM inspections i JOIN users u ON u.user_id = i.submitted_by WHERE i.status = 'submitted' AND ${s} ORDER BY u.full_name`),
       q(`SELECT DISTINCT f.form_id AS id, f.name FROM inspections i JOIN forms f ON f.form_id = i.form_id WHERE i.status = 'submitted' AND ${s} ORDER BY f.name`),
       q(`SELECT DISTINCT sc.schedule_id AS id, sc.name FROM inspections i JOIN inspection_schedules sc ON sc.schedule_id = i.schedule_id WHERE i.status = 'submitted' AND ${s} ORDER BY sc.name`),
       q(`SELECT DISTINCT c.company_id AS id, c.name FROM inspections i JOIN companies c ON c.company_id = i.company_id WHERE i.status = 'submitted' AND ${s} ORDER BY c.name`),
       q(`SELECT area_id AS id, name FROM admin_areas WHERE level = 'region' AND is_active ORDER BY name`),
+      // Newest first; with the sector's name when several sectors are shown
+      q(`SELECT rd.round_id AS id, rd.name, rd.number, ts.name AS sector_name FROM inspection_rounds rd JOIN sector_nodes ts ON ts.sector_node_id = rd.sector_node_id
+          WHERE ${scopeSql(req, "rd")} AND EXISTS (SELECT 1 FROM inspections i WHERE ${inRoundSql("i", "rd.round_id")}) ORDER BY ts.name, rd.number DESC`),
     ]);
     // Team 2 before Team 10
-    teams.sort(byNaturalName((t) => t.name));
-    return res.status(200).json({ success: true, data: { teams, inspectors, forms, schedules, companies, regions } });
+    // Every sector has its own Round 1
+    if (new Set(rounds.map((r) => r.sector_name)).size > 1) for (const r of rounds) r.name = `${r.name} · ${r.sector_name}`;
+    labelRepeatedTeams(teams).sort(byNaturalName((t) => t.name));
+    return res.status(200).json({ success: true, data: { teams, inspectors, forms, schedules, companies, regions, rounds } });
   } catch (error) {
     console.error("getSubmissionMapOptions", error);
     return fail(res, 500, "Failed to load the filters.");

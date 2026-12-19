@@ -73,7 +73,9 @@ export function DashboardFilterBar({ state, busy }: { state: DashboardFiltersSta
   const [open, setOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const put = (k: keyof MapFilters) => (v?: string) => setF((cur) => ({ ...cur, [k]: v }));
-  const count = (["region_id", "team_id", "company_id", "license_type"] as (keyof MapFilters)[]).filter((k) => f[k]).length + (period !== "30" ? 1 : 0);
+  const pickRound = (v?: string) => setF((cur) => ({ ...cur, round_id: v, team_id: undefined }));
+  const hasRounds = (options?.rounds?.length ?? 0) > 1;
+  const count = (["round_id", "region_id", "team_id", "company_id", "license_type"] as (keyof MapFilters)[]).filter((k) => f[k]).length + (period !== "30" ? 1 : 0);
   const clear = () => {
     setF({});
     setPeriod("30");
@@ -96,6 +98,7 @@ export function DashboardFilterBar({ state, busy }: { state: DashboardFiltersSta
   const periodLabel = period === "custom" ? `${from} – ${to}` : PERIODS.find(([k]) => k === period)?.[1];
   const summary = [
     periodLabel,
+    nameOf(options?.rounds, f.round_id),
     nameOf(options?.regions, f.region_id),
     nameOf(options?.teams, f.team_id),
     nameOf(options?.companies, f.company_id),
@@ -139,6 +142,13 @@ export function DashboardFilterBar({ state, busy }: { state: DashboardFiltersSta
         {dates}
       </Group>
       <Group title="Where & who">
+        {hasRounds && (
+          <div className="col-span-2">
+            <Field label="Round">
+              <Pick label="Round" value={f.round_id} list={options?.rounds} onChange={pickRound} />
+            </Field>
+          </div>
+        )}
         <Field label="Region">
           <Pick label="Region" value={f.region_id} list={options?.regions} onChange={put("region_id")} />
         </Field>
@@ -163,8 +173,13 @@ export function DashboardFilterBar({ state, busy }: { state: DashboardFiltersSta
     <div className="-mx-6 hidden border-b border-slate-200 bg-slate-100/95 px-6 py-2.5 backdrop-blur lg:sticky lg:top-16 lg:z-20 lg:block">
       <section aria-label="Filters" className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
         <div className="flex items-end gap-3">
-          <div className="grid min-w-0 flex-1 grid-cols-5 gap-3">
+          <div className={`grid min-w-0 flex-1 gap-3 ${hasRounds ? "grid-cols-6" : "grid-cols-5"}`}>
             <Field label="Period">{periodSelect}</Field>
+            {hasRounds && (
+              <Field label="Round">
+                <Pick label="Round" value={f.round_id} list={options?.rounds} onChange={pickRound} />
+              </Field>
+            )}
             <Field label="Region">
               <Pick label="Region" value={f.region_id} list={options?.regions} onChange={put("region_id")} />
             </Field>

@@ -1,3 +1,4 @@
+import type { RoundRef } from "./round";
 import { SectorNode } from "./sectorNode";
 
 export interface UserType {
@@ -51,15 +52,16 @@ export interface User {
   sectorNode?: SectorNode;
   department?: SectorNode;
   roles?: Role[];
-  /** Users list: the team the person is in now */
+  /** Users list: the team the person is in now (newest round), and their team in every open round */
   current_team?: { team_id: string; name: string; code: string | null; member_role: "leader" | "member"; joined_on: string } | null;
+  current_teams?: { team_id: string; name: string; member_role: "leader" | "member"; round?: RoundRef | null }[];
   /** User page: all team memberships, current first */
   teamMemberships?: {
     team_member_id: string;
     role: "leader" | "member";
     joined_on: string;
     left_on: string | null;
-    team: { team_id: string; name: string; code: string | null; is_active: boolean };
+    team: { team_id: string; name: string; code: string | null; is_active: boolean; round?: RoundRef | null };
   }[];
 }
 

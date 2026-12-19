@@ -5,6 +5,7 @@ const {
   Inspection,
   InspectionEvent,
   InspectionSchedule,
+  InspectionRound,
   Form,
   FormVersion,
   CompanyLicense,
@@ -17,14 +18,16 @@ const {
   SectorNode,
   SectionOpeningItem,
 } = require("../../models");
-const { currentMembership } = require("../../services/teamMembershipService");
+const { visibleTasksSql, isShown } = require("../../services/roundService");
+const { overdueSql, inRoundSql } = require("../../utils/roundSql");
+const { labelRepeatedTeams } = require("../../utils/teamLabels");
 const { validateAnswers, scoreOf, visibleStructure } = require("../../utils/formAnswers");
 const { likeContains } = require("../../utils/search");
 const { scopeWhere } = require("../../services/sectorScope");
 const { positionInArea } = require("../../utils/geodesy");
 
 const fail = (res, status, message, extra) => res.status(status).json({ success: false, message, ...extra });
-const { can, myTeamId, loadTask } = require("./inspectionAccess");
+const { can, myMemberships, loadTask, assertRoundOpen } = require("./inspectionAccess");
 const { listFiles, sanitizeFileRefs, removeUnusedFiles } = require("./inspectionFileController");
 const notify = require("../../services/inspectionNotifications");
 const exporter = require("../../services/inspectionExport");
@@ -38,15 +41,17 @@ const LIST_INCLUDE = [
   { model: CompanyLicense, as: "license", attributes: ["license_id", "license_number", "license_type", "site_name"] },
   { model: Team, as: "team", attributes: ["team_id", "name", "code"] },
   { model: Form, as: "form", attributes: ["form_id", "name", "name_am", "code"] },
-  { model: InspectionSchedule, as: "schedule", attributes: ["schedule_id", "name", "frequency"] },
+  { model: InspectionSchedule, as: "schedule", attributes: ["schedule_id", "name", "frequency"], include: [{ model: InspectionRound, as: "round", attributes: ["round_id", "name", "number", "status"] }] },
   { model: User, as: "submitter", attributes: ["user_id", "full_name"] },
 ];
 const LIST_ATTRS = { exclude: ["answers", "submit_device", "submit_ip"] };
 
-/** The task as lists show it. "overdue" = not submitted and past its due time. */
+/** The task as lists show it. "overdue" = not submitted, past its due time, and its round still open. */
 const summary = (i) => {
   const p = i.get ? i.get({ plain: true }) : i;
-  return { ...p, is_overdue: p.status !== "submitted" && new Date(p.due_at) < new Date() };
+  const round = p.schedule?.round ?? null;
+  const round_closed = round?.status === "closed";
+  return { ...p, round, round_closed, is_overdue: p.status !== "submitted" && !round_closed && new Date(p.due_at) < new Date() };
 };
 
 const STATUS_FILTERS = {
@@ -55,7 +60,6 @@ const STATUS_FILTERS = {
   open: { status: { [Op.ne]: "submitted" } },
   submitted: { status: "submitted" },
   late: { status: "submitted", is_late: true },
-  overdue: () => ({ status: { [Op.ne]: "submitted" }, due_at: { [Op.lt]: new Date() } }),
   no_team: { team_id: null, status: { [Op.ne]: "submitted" } },
   on_time: { status: "submitted", is_late: false },
   returned: { return_count: { [Op.gt]: 0 } },
@@ -71,23 +75,25 @@ const localDay = (col) => `("Inspection"."${col}" AT TIME ZONE 'Africa/Addis_Aba
  */
 const listWhere = async (req, q, ignore = []) => {
     const where = { ...scopeWhere(req) };
+    const and = [];
     if (!can(req, "read_all")) {
-      const team = await myTeamId(req);
-      if (!team) return null;
-      where.team_id = team;
+      const mine = await myMemberships(req);
+      if (!mine.length) return null;
+      and.push(literal(visibleTasksSql(mine, '"Inspection"')));
     } else if (!ignore.includes("team_id") && q.team_id && isUuid(q.team_id)) where.team_id = q.team_id;
     if (q.schedule_id && isUuid(q.schedule_id)) where.schedule_id = q.schedule_id;
     if (q.license_id && isUuid(q.license_id)) where.license_id = q.license_id;
     if (q.company_id && isUuid(q.company_id)) where.company_id = q.company_id;
     if (q.occurrence_date && /^\d{4}-\d{2}-\d{2}$/.test(q.occurrence_date)) where.occurrence_date = q.occurrence_date;
     const f = ignore.includes("status") ? null : STATUS_FILTERS[q.status];
-    if (f) Object.assign(where, typeof f === "function" ? f() : f);
+    if (f) Object.assign(where, f);
+    if (!ignore.includes("status") && q.status === "overdue") and.push(literal(overdueSql('"Inspection"')));
+    if (q.round_id && isUuid(q.round_id)) and.push(literal(inRoundSql('"Inspection"', `'${q.round_id}'`)));
     // Dashboard drill-down: form, inspector, license type, region, and a date range
-    // on the submission day (date_field=submitted, the default), the round day (date_field=assigned),
+    // on the submission day (date_field=submitted, the default), the day the tasks opened (date_field=assigned),
     // or as the dashboard counts them (date_field=active): submitted in those days, or not submitted yet
     if (q.form_id && isUuid(q.form_id)) where.form_id = q.form_id;
     if (q.submitted_by && isUuid(q.submitted_by)) where.submitted_by = q.submitted_by;
-    const and = [];
     if (["exploration", "mining"].includes(q.license_type)) where["$license.license_type$"] = q.license_type;
     if (q.region_id && isUuid(q.region_id)) {
       and.push(
@@ -265,7 +271,7 @@ const exportInspections = async (req, res) => {
 
 /**
  * GET /api/inspections/team-progress — per team, the tasks matching the list's other filters
- * (search, region, round dates …; not team or status): total, not started, in progress, submitted,
+ * (search, region, round, dates …; not team or status): total, not started, in progress, submitted,
  * overdue. "No team" is one row (team_id null). Sorted by team name.
  */
 const getTeamProgress = async (req, res) => {
@@ -278,7 +284,7 @@ const getTeamProgress = async (req, res) => {
       include: [
         { model: Company, as: "company", attributes: [] },
         { model: CompanyLicense, as: "license", attributes: [] },
-        { model: Team, as: "team", attributes: ["team_id", "name"], include: [{ model: SectorNode, as: "sector", attributes: ["name"] }] },
+        { model: Team, as: "team", attributes: ["team_id", "name"], include: [{ model: SectorNode, as: "sector", attributes: ["name"] }, { model: InspectionRound, as: "round", attributes: ["name", "status"] }] },
       ],
     });
     const now = new Date();
@@ -286,16 +292,14 @@ const getTeamProgress = async (req, res) => {
     for (const r of rows) {
       const key = r.team_id ?? "none";
       if (!byTeam.has(key))
-        byTeam.set(key, { team_id: r.team_id ?? null, name: r.team?.name ?? "No team", sector_name: r.team?.sector?.name ?? null, total: 0, todo: 0, in_progress: 0, submitted: 0, overdue: 0 });
+        byTeam.set(key, { team_id: r.team_id ?? null, name: r.team?.name ?? "No team", sector_name: r.team?.sector?.name ?? null, round_name: r.team?.round?.name ?? null, total: 0, todo: 0, in_progress: 0, submitted: 0, overdue: 0 });
       const t = byTeam.get(key);
       t.total++;
       t[r.status] = (t[r.status] ?? 0) + 1;
-      if (r.status !== "submitted" && new Date(r.due_at) < now) t.overdue++;
+      if (r.status !== "submitted" && r.team?.round?.status !== "closed" && new Date(r.due_at) < now) t.overdue++;
     }
-    // Same team name in several sectors (central view): say which sector
-    const list = [...byTeam.values()];
-    const uses = list.reduce((m, t) => m.set(t.name, (m.get(t.name) ?? 0) + 1), new Map());
-    for (const t of list) if (t.team_id && uses.get(t.name) > 1 && t.sector_name) t.name = `${t.name} · ${t.sector_name}`;
+    // Same team name in several sectors or rounds: say which
+    const list = labelRepeatedTeams([...byTeam.values()]);
     const data = list.sort((a, b) => (!a.team_id ? 1 : !b.team_id ? -1 : a.name.localeCompare(b.name, undefined, { numeric: true })));
     return res.status(200).json({ success: true, data });
   } catch (error) {
@@ -353,20 +357,22 @@ const progressOf = async (tasks) => {
 };
 
 /**
- * The signed-in inspector's team tasks. Each open task is in exactly one group:
- * returned (sent back for correction) › overdue › in_progress › todo. Plus the submitted ones.
+ * The tasks of the signed-in inspector's teams (one per round). Each open task is in exactly one group:
+ * returned (sent back for correction) › overdue › in_progress › todo. Plus the submitted ones, and what was
+ * not submitted before its round was closed (not_submitted: read only). Hidden ones: services/roundService.js.
  * Every task carries its license's region / zone and, once started, how much is answered.
  */
 const getMyTasks = async (req, res) => {
   try {
-    const membership = await currentMembership(req.user.user_id);
-    const empty = { returned: 0, overdue: 0, in_progress: 0, todo: 0, open: 0, submitted: 0, to_update: 0 };
-    if (!membership) return res.status(200).json({ success: true, data: { team: null, todo: [], submitted: [], to_update: [], counts: empty } });
-    const teamId = membership.team_id;
+    const memberships = await myMemberships(req);
+    const empty = { returned: 0, overdue: 0, in_progress: 0, todo: 0, open: 0, submitted: 0, to_update: 0, not_submitted: 0 };
+    if (!memberships.length) return res.status(200).json({ success: true, data: { team: null, rounds: [], todo: [], submitted: [], to_update: [], not_submitted: [], counts: empty } });
+    const visible = literal(visibleTasksSql(memberships, '"Inspection"'));
+    const mineWhere = (status) => ({ status, [Op.and]: [visible] });
     const [open, submitted, submittedCount] = await Promise.all([
-      Inspection.findAll({ where: { team_id: teamId, status: { [Op.ne]: "submitted" } }, include: LIST_INCLUDE, attributes: LIST_ATTRS, order: [["due_at", "ASC"]], limit: 500 }),
-      Inspection.findAll({ where: { team_id: teamId, status: "submitted" }, include: LIST_INCLUDE, attributes: LIST_ATTRS, order: [["submitted_at", "DESC"]], limit: Math.min(500, parseInt(req.query.submitted_limit, 10) || 100) }),
-      Inspection.count({ where: { team_id: teamId, status: "submitted" } }),
+      Inspection.findAll({ where: mineWhere({ [Op.ne]: "submitted" }), include: LIST_INCLUDE, attributes: LIST_ATTRS, order: [["due_at", "ASC"]], limit: 500 }),
+      Inspection.findAll({ where: mineWhere("submitted"), include: LIST_INCLUDE, attributes: LIST_ATTRS, order: [["submitted_at", "DESC"]], limit: Math.min(500, parseInt(req.query.submitted_limit, 10) || 100) }),
+      Inspection.count({ where: mineWhere("submitted") }),
     ]);
     // Submitted tasks with sections opened for update: { inspection_id → { until, section_keys, section_labels } }
     const openUpdates = await sequelize.query(
@@ -375,8 +381,8 @@ const getMyTasks = async (req, res) => {
          JOIN section_openings o ON o.opening_id = it.opening_id
          JOIN inspections i ON i.inspection_id = it.inspection_id
         WHERE it.status = 'waiting' AND o.closed_at IS NULL AND (o.until IS NULL OR o.until > NOW())
-          AND i.team_id = :teamId AND i.status = 'submitted'`,
-      { replacements: { teamId }, type: QueryTypes.SELECT },
+          AND i.team_id IN (:teamIds) AND i.status = 'submitted'`,
+      { replacements: { teamIds: memberships.map((m) => m.team_id) }, type: QueryTypes.SELECT },
     );
     const updates = new Map();
     for (const r of openUpdates) {
@@ -399,15 +405,27 @@ const getMyTasks = async (req, res) => {
     ]);
     const enrich = (t) => {
       const s = summary(t);
-      const group = s.status === "submitted" ? "submitted" : s.status === "in_progress" && s.return_count > 0 ? "returned" : s.is_overdue ? "overdue" : s.status;
+      const group = s.status === "submitted" ? "submitted" : s.round_closed ? "not_submitted" : s.status === "in_progress" && s.return_count > 0 ? "returned" : s.is_overdue ? "overdue" : s.status;
       return { ...s, group, area: areas.get(s.license_id) ?? null, progress: progress.get(s.inspection_id) ?? null, open_update: updates.get(s.inspection_id) ?? null, update_state: updateStates.get(s.inspection_id) ?? null };
     };
-    const openRows = open.map(enrich);
-    const counts = { ...empty, open: openRows.length, submitted: submittedCount, to_update: toUpdate.length };
+    const unfinished = open.map(enrich);
+    const openRows = unfinished.filter((t) => t.group !== "not_submitted");
+    const notSubmitted = unfinished.filter((t) => t.group === "not_submitted");
+    const counts = { ...empty, open: openRows.length, not_submitted: notSubmitted.length, submitted: submittedCount, to_update: toUpdate.length };
     for (const t of openRows) counts[t.group]++;
     return res.status(200).json({
       success: true,
-      data: { team: membership.team, role: membership.role, todo: openRows, submitted: submitted.map(enrich), to_update: toUpdate.map(enrich), counts },
+      data: {
+        // The team they mostly need (current round), and their team in every round
+        team: memberships[0].team,
+        role: memberships[0].role,
+        rounds: memberships.filter(isShown).map((m) => ({ round_id: m.round.round_id, name: m.round.name, number: m.round.number, state: m.round.state, hides_finished: m.round.hides_finished, team: m.team, role: m.role })),
+        todo: openRows,
+        submitted: submitted.map(enrich),
+        to_update: toUpdate.map(enrich),
+        not_submitted: notSubmitted,
+        counts,
+      },
     });
   } catch (error) {
     console.error("getMyTasks", error);
@@ -421,9 +439,9 @@ const getLicenseHistory = async (req, res) => {
     if (!isUuid(req.params.licenseId)) return fail(res, 400, "Invalid license id.");
     const where = { license_id: req.params.licenseId, status: "submitted", ...scopeWhere(req) };
     if (!can(req, "read_all")) {
-      const team = await myTeamId(req);
-      if (!team) return fail(res, 403, "You are not in a team.");
-      where.team_id = team;
+      const mine = await myMemberships(req);
+      if (!mine.length) return fail(res, 403, "You are not in a team.");
+      where[Op.and] = [literal(visibleTasksSql(mine, '"Inspection"'))];
     }
     const rows = await Inspection.findAll({ where, include: LIST_INCLUDE, attributes: LIST_ATTRS, order: [["submitted_at", "DESC"]], limit: 200 });
     return res.status(200).json({ success: true, data: rows.map(summary) });
@@ -566,9 +584,10 @@ const saveAnswersInternal = async (req, task, transaction) => {
 const saveAnswers = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { task, rights } = await loadTask(req, req.params.id);
+    const { task, rights, round } = await loadTask(req, req.params.id);
     await task.reload({ transaction, lock: transaction.LOCK.UPDATE });
     if (task.status === "submitted") throw Object.assign(new Error("This inspection has been submitted and can't be changed."), { status: 409 });
+    assertRoundOpen(round);
     if (!rights.fill) throw Object.assign(new Error("Only members of the assigned team can fill this inspection."), { status: 403 });
     await saveAnswersInternal(req, task, transaction);
     await transaction.commit();
@@ -714,9 +733,10 @@ const pick = (o, keys) => (o && typeof o === "object" ? Object.fromEntries(keys.
 const submitInspection = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { task, rights } = await loadTask(req, req.params.id);
+    const { task, rights, round } = await loadTask(req, req.params.id);
     await task.reload({ transaction, lock: transaction.LOCK.UPDATE });
     if (task.status === "submitted") throw Object.assign(new Error("This inspection has already been submitted."), { status: 409 });
+    assertRoundOpen(round);
     if (!rights.fill) throw Object.assign(new Error("Only members of the assigned team can submit this inspection."), { status: 403 });
     // Submitted from a phone or tablet only: a computer has no GPS, its location is a guess from the internet connection
     if (phoneRequiredToSubmit() && isComputer(req))
@@ -771,9 +791,10 @@ const submitInspection = async (req, res) => {
 const returnInspection = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { task } = await loadTask(req, req.params.id);
+    const { task, round } = await loadTask(req, req.params.id);
     await task.reload({ transaction, lock: transaction.LOCK.UPDATE });
     if (task.status !== "submitted") throw Object.assign(new Error("Only submitted inspections can be returned."), { status: 409 });
+    if (round?.status === "closed") throw Object.assign(new Error(`${round.name} is closed. Open the sections to correct for update instead, or reopen the round.`), { status: 409 });
     const reason = String(req.body.reason || "").trim();
     if (reason.length < 3) throw Object.assign(new Error("Write what the team needs to correct."), { status: 400 });
     await task.update(
@@ -797,14 +818,16 @@ const returnInspection = async (req, res) => {
 const updateAssignment = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { task } = await loadTask(req, req.params.id);
+    const { task, round } = await loadTask(req, req.params.id);
     await task.reload({ transaction, lock: transaction.LOCK.UPDATE });
+    assertRoundOpen(round);
     if (task.status === "submitted") throw Object.assign(new Error("A submitted inspection can't be reassigned."), { status: 409 });
     const changes = {};
     if (req.body.team_id !== undefined && req.body.team_id !== task.team_id) {
       if (req.body.team_id) {
         const team = await Team.findByPk(req.body.team_id, { transaction });
         if (!team || !team.is_active || team.sector_node_id !== task.sector_node_id) throw Object.assign(new Error("Choose an active team."), { status: 400 });
+        if (round && team.round_id !== round.round_id) throw Object.assign(new Error(`Choose a team of ${round.name}.`), { status: 400 });
       }
       await InspectionEvent.create(
         { inspection_id: task.inspection_id, type: "reassigned", user_id: req.user.user_id, details: { from: task.team_id, to: req.body.team_id || null } },

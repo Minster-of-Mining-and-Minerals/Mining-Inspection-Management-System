@@ -19,7 +19,7 @@ const when = (d) =>
 const lastDay = (d) => (d ? new Date(new Date(d).getTime() - 1).toLocaleDateString("en-GB", { timeZone: "Africa/Addis_Ababa", day: "numeric", month: "short", year: "numeric" }) : "");
 const STATUS = { todo: "Not started", in_progress: "In progress", submitted: "Submitted" };
 
-const statusOf = (t) => (t.status === "submitted" ? (t.is_late ? "Submitted late" : "Submitted") : new Date(t.due_at) < new Date() ? `${STATUS[t.status]} (overdue)` : STATUS[t.status] || t.status);
+const statusOf = (t) => (t.status === "submitted" ? (t.is_late ? "Submitted late" : "Submitted") : t.schedule?.round?.status === "closed" ? "Not submitted (round closed)" : new Date(t.due_at) < new Date() ? `${STATUS[t.status]} (overdue)` : STATUS[t.status] || t.status);
 
 /** One row per inspection. */
 const summaryRow = (t, area, progress) => {
@@ -32,8 +32,9 @@ const summaryRow = (t, area, progress) => {
     Zone: area?.zone ?? "",
     Woreda: area?.woreda ?? "",
     Checklist: t.form?.name ?? "",
+    Round: t.schedule?.round?.name ?? "",
     Schedule: t.schedule?.name ?? "",
-    "Round of": t.occurrence_date ?? "",
+    "Tasks of": t.occurrence_date ?? "",
     "Due by": lastDay(t.due_at),
     Team: t.team?.name ?? "No team",
     Status: statusOf(t),

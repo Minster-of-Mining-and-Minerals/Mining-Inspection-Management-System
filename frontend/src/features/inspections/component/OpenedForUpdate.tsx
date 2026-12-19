@@ -116,7 +116,7 @@ export default function OpenedForUpdate() {
         </p>
       ) : !openings.length ? (
         <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-500">
-          {term || team ? "No openings match." : tab === "open" ? "Nothing is open for update right now." : "No openings yet."} Open sections from a submitted inspection or from a schedule&apos;s round.
+          {term || team ? "No openings match." : tab === "open" ? "Nothing is open for update right now." : "No openings yet."} Open sections from a submitted inspection or from a schedule.
         </p>
       ) : (
         <ul className={`space-y-2 ${isFetching ? "opacity-70" : ""}`}>

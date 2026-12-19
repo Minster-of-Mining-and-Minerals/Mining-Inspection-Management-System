@@ -3,6 +3,7 @@
 const { QueryTypes } = require("sequelize");
 const { validate: isUuid } = require("uuid");
 const { sequelize } = require("../models");
+const { overdueSql } = require("../utils/roundSql");
 
 /**
  * Service for Plan Management System (PMS) read-only analytics.
@@ -98,7 +99,7 @@ const getSummaryStats = async (filters) => {
       COUNT(*) FILTER (WHERE i.status = 'submitted')::int AS completed,
       COUNT(*) FILTER (WHERE i.status = 'in_progress')::int AS in_progress,
       COUNT(*) FILTER (WHERE i.status = 'todo')::int AS pending,
-      COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue,
+      COUNT(*) FILTER (WHERE ${overdueSql("i")})::int AS overdue,
       COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at >= NOW())::int AS open,
       COUNT(*) FILTER (WHERE i.status = 'submitted' AND NOT i.is_late)::int AS on_time,
       COUNT(*) FILTER (WHERE i.status = 'submitted' AND i.is_late)::int AS late,
@@ -191,7 +192,7 @@ const getCategoryBreakdown = async (filters) => {
       COUNT(*) FILTER (WHERE i.status = 'submitted')::int AS completed,
       COUNT(*) FILTER (WHERE i.status = 'in_progress')::int AS in_progress,
       COUNT(*) FILTER (WHERE i.status = 'todo')::int AS pending,
-      COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue,
+      COUNT(*) FILTER (WHERE ${overdueSql("i")})::int AS overdue,
       ROUND(AVG(i.score) FILTER (WHERE i.status = 'submitted')::numeric, 4)::float AS average_score
     ${FROM_INSPECTIONS}
     ${whereClause}
@@ -231,7 +232,7 @@ const getRegionBreakdown = async (filters) => {
       COUNT(*) FILTER (WHERE i.status = 'submitted')::int AS completed,
       COUNT(*) FILTER (WHERE i.status = 'in_progress')::int AS in_progress,
       COUNT(*) FILTER (WHERE i.status = 'todo')::int AS pending,
-      COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue,
+      COUNT(*) FILTER (WHERE ${overdueSql("i")})::int AS overdue,
       ROUND(AVG(i.score) FILTER (WHERE i.status = 'submitted')::numeric, 4)::float AS average_score
     ${FROM_INSPECTIONS}
     ${whereClause}
@@ -271,7 +272,7 @@ const getTeamBreakdown = async (filters) => {
       COUNT(*) FILTER (WHERE i.status = 'submitted')::int AS completed,
       COUNT(*) FILTER (WHERE i.status = 'in_progress')::int AS in_progress,
       COUNT(*) FILTER (WHERE i.status = 'todo')::int AS pending,
-      COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue,
+      COUNT(*) FILTER (WHERE ${overdueSql("i")})::int AS overdue,
       ROUND(AVG(i.score) FILTER (WHERE i.status = 'submitted')::numeric, 4)::float AS average_score
     ${FROM_INSPECTIONS}
     LEFT JOIN teams t ON t.team_id = i.team_id
@@ -312,7 +313,7 @@ const getTrends = async (filters) => {
       COUNT(*) FILTER (WHERE i.status = 'submitted')::int AS completed,
       COUNT(*) FILTER (WHERE i.status = 'submitted' AND NOT i.is_late)::int AS on_time,
       COUNT(*) FILTER (WHERE i.status = 'submitted' AND i.is_late)::int AS late,
-      COUNT(*) FILTER (WHERE i.status <> 'submitted' AND i.due_at < NOW())::int AS overdue,
+      COUNT(*) FILTER (WHERE ${overdueSql("i")})::int AS overdue,
       ROUND(AVG(i.score) FILTER (WHERE i.status = 'submitted')::numeric, 4)::float AS average_score
     ${FROM_INSPECTIONS}
     ${whereClause}

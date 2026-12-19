@@ -1,3 +1,4 @@
+import type { RoundRef } from "./round";
 import type { LicenseBoundary } from "@/utils/licenseArea";
 import type { AreaRef } from "./adminArea";
 
@@ -63,7 +64,7 @@ export interface CompanyLicense {
   minerals: Mineral[];
   areas: LicenseAreaRef[];
   /** Team(s) responsible for inspecting this license */
-  teams?: { team_id: string; name: string; code: string | null; is_active: boolean }[];
+  teams?: { team_id: string; name: string; code: string | null; is_active: boolean; round?: RoundRef | null }[];
   company?: { company_id: string; name: string; name_am: string | null; is_active: boolean };
   /** On the company page: the license's latest inspections and how many there are */
   inspections?: {
@@ -77,6 +78,9 @@ export interface CompanyLicense {
       submitted_at: string | null;
       is_late: boolean;
       form_name: string | null;
+      round_name?: string | null;
+      /** Its round is closed: not submitted ones stay so */
+      round_closed?: boolean;
       team: { team_id: string; name: string } | null;
     }[];
   };
@@ -123,6 +127,8 @@ export interface CompanyListParams {
 export interface LicenseMapParams extends Omit<CompanyListParams, "page" | "limit"> {
   /** a team, or "none": licenses with no team */
   team_id?: string;
+  /** only this round's teams and tasks */
+  round_id?: string;
   /** the current task is the latest of this schedule (default: the license's latest task) */
   schedule_id?: string;
   red_zone?: boolean;
@@ -149,6 +155,8 @@ export interface MapLicenseRow {
   sector_name: string;
   team_id: string | null;
   team_name: string | null;
+  /** Name of the round the team belongs to */
+  team_round: string | null;
   region: string | null;
   woreda: string | null;
   last_score: number | null;
@@ -159,7 +167,10 @@ export interface MapLicenseRow {
   task_id: string | null;
   task_status: "todo" | "in_progress" | "submitted" | null;
   task_due_at: string | null;
+  /** The day the task was given */
   task_round: string | null;
+  /** Its inspection round is closed */
+  task_closed: boolean;
   task_submitted_at: string | null;
 }
 

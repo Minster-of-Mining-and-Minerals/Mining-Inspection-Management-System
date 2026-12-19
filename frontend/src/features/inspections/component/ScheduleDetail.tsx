@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useBreadcrumbTitleEffect } from "@/hooks/useBreadcrumbTitleEffect";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, Edit, Pause, Play, Search, Square, Trash2, Unlock, UserCog } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Edit, Lock, Pause, Play, Search, Square, Trash2, Unlock, UserCog } from "lucide-react";
 import { OpenSectionsDialog, OpeningsPanel } from "./SectionOpenings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,24 +51,28 @@ export default function ScheduleDetail() {
   const { scheduleId } = useParams<{ scheduleId: string }>();
   const router = useRouter();
   const { check } = usePermissions();
-  const canUpdate = check({ allPermissions: ["ROUNDS:UPDATE"] });
+  const mayUpdate = check({ allPermissions: ["ROUNDS:UPDATE"] });
   const canDelete = check({ allPermissions: ["ROUNDS:DELETE"] });
-  const canAssign = check({ allPermissions: ["INSPECTIONS:ASSIGN"] });
-  // Open sections of the round's submitted inspections for update
+  const mayAssign = check({ allPermissions: ["INSPECTIONS:ASSIGN"] });
+  // Open sections of that day's submitted inspections for update
   const canOpen = check({ allPermissions: ["INSPECTIONS:REVIEW"] });
-  const [openingRound, setOpeningRound] = useState(false);
+  const [openingSections, setOpeningSections] = useState(false);
 
   const { data: s, isLoading, isError } = useGetScheduleByIdQuery(scheduleId, { skip: !scheduleId });
   useBreadcrumbTitleEffect(s?.name, scheduleId);
   const [updateSchedule, { isLoading: updating }] = useUpdateScheduleMutation();
   const [deleteSchedule] = useDeleteScheduleMutation();
   const [editing, setEditing] = useState(false);
-  const [round, setRound] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
   const [assigning, setAssigning] = useState<TaskListItem | null>(null);
 
-  const occurrence = round ?? s?.occurrences[0]?.occurrence_date ?? null;
+  // A closed round is history: its schedules and tasks no longer change
+  const closed = s?.round?.status === "closed";
+  const canUpdate = mayUpdate && !closed;
+  const canAssign = mayAssign && !closed;
+  const occurrence = day ?? s?.occurrences[0]?.occurrence_date ?? null;
   const { data: tasks, isFetching } = useGetTasksQuery(
     { schedule_id: scheduleId, occurrence_date: occurrence ?? undefined, status: status === "all" ? undefined : status, search: search.trim() || undefined, limit: 200 },
     { skip: !occurrence },
@@ -108,6 +112,10 @@ export default function ScheduleDetail() {
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-slate-600">
+            {s.round?.name}
+            {closed && " · closed"}
+          </p>
           <h1 className="text-2xl font-bold text-primary">{s.name}</h1>
           <p className="text-sm text-slate-600">
             <button type="button" className="font-medium text-primary hover:underline" onClick={() => router.push(`/forms/${s.form_id}`)}>
@@ -119,7 +127,7 @@ export default function ScheduleDetail() {
             From {formatCalendarDate(String(s.start_date))}
             {s.end_date ? ` to ${formatCalendarDate(String(s.end_date))}` : ""} ·{" "}
             <span className={s.status === "active" ? "font-medium text-green-700" : s.status === "paused" ? "font-medium text-amber-700" : ""}>{s.status}</span>
-            {s.next_dates[0] && s.status === "active" && ` · next round ${formatCalendarDate(s.next_dates[0])}`}
+            {s.next_dates[0] && s.status === "active" && ` · next tasks ${formatCalendarDate(s.next_dates[0])}`}
           </p>
           {s.notes && <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{s.notes}</p>}
         </div>
@@ -152,16 +160,22 @@ export default function ScheduleDetail() {
         </div>
       </div>
 
-      {s.licenses_without_team > 0 && (
+      {closed && (
+        <p className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700">
+          <Lock className="h-4 w-4 shrink-0" /> {s.round?.name} is closed: nothing more can be submitted, and this schedule gives no new tasks. Reopen the round on the Schedules page to continue.
+        </p>
+      )}
+
+      {!closed && s.licenses_without_team > 0 && (
         <p className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-          <AlertTriangle className="h-4 w-4" /> {s.licenses_without_team} covered license(s) have no team. Assign a team to the license (Companies) or to the task below.
+          <AlertTriangle className="h-4 w-4" /> {s.licenses_without_team} covered license(s) have no team in {s.round?.name ?? "this round"}. Add them to a team (Teams), or give the task below to a team.
         </p>
       )}
 
       {/* Totals */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
-          ["Rounds so far", s.occurrence_count, "text-slate-900"],
+          ["Times run", s.occurrence_count, "text-slate-900"],
           ["Tasks submitted", `${s.totals.submitted} / ${s.totals.total}`, "text-green-700"],
           ["Submitted late", s.totals.late, "text-amber-700"],
           ["Overdue now", s.totals.overdue, "text-red-700"],
@@ -175,19 +189,19 @@ export default function ScheduleDetail() {
 
       {s.occurrences.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-300 py-10 text-center text-sm text-slate-500">
-          No tasks yet. {s.next_dates[0] ? `The first round opens on ${formatCalendarDate(s.next_dates[0])}.` : ""}
+          No tasks yet. {s.next_dates[0] ? `The first tasks are given on ${formatCalendarDate(s.next_dates[0])}.` : ""}
         </p>
       ) : (
         <div className="flex flex-wrap items-start gap-4">
-          {/* Rounds */}
-          <nav aria-label="Rounds" className="w-full space-y-1 rounded-xl border border-slate-200 bg-white p-2 lg:w-64">
-            <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Rounds</p>
+          {/* Dates the schedule gave tasks */}
+          <nav aria-label="Dates" className="w-full space-y-1 rounded-xl border border-slate-200 bg-white p-2 lg:w-64">
+            <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Dates</p>
             <div className="max-h-[520px] space-y-1 overflow-y-auto">
               {s.occurrences.map((o) => (
                 <button
                   key={o.occurrence_date}
                   type="button"
-                  onClick={() => setRound(o.occurrence_date)}
+                  onClick={() => setDay(o.occurrence_date)}
                   className={`w-full rounded-lg px-3 py-2 text-left text-sm ${o.occurrence_date === occurrence ? "bg-primary/10 text-primary" : "hover:bg-slate-50"}`}
                 >
                   <span className="font-medium">{formatCalendarDate(o.occurrence_date)}</span>
@@ -201,15 +215,15 @@ export default function ScheduleDetail() {
             </div>
           </nav>
 
-          {/* Tasks of the round */}
+          {/* Tasks of the chosen date */}
           <section className="min-w-0 flex-[999_1_560px] space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="mr-auto font-semibold text-slate-900">
-                Round of {occurrence && formatCalendarDate(occurrence)}
+                Tasks of {occurrence && formatCalendarDate(occurrence)}
                 {current && <span className="ml-2 text-sm font-normal text-slate-500">due by end of {dueText(current.due_at)}</span>}
               </h2>
               {canOpen && occurrence && (current?.submitted ?? 1) > 0 && (
-                <Button variant="outline" size="sm" className="gap-1.5 border-amber-500 text-amber-900" onClick={() => setOpeningRound(true)}>
+                <Button variant="outline" size="sm" className="gap-1.5 border-amber-500 text-amber-900" onClick={() => setOpeningSections(true)}>
                   <Unlock className="h-4 w-4" /> Open sections for update
                 </Button>
               )}
@@ -219,7 +233,7 @@ export default function ScheduleDetail() {
               </div>
             </div>
             {occurrence && <OpeningsPanel scheduleId={s.schedule_id} occurrenceDate={occurrence} canManage={canOpen} />}
-            {openingRound && occurrence && <OpenSectionsDialog scheduleId={s.schedule_id} occurrenceDate={occurrence} onClose={() => setOpeningRound(false)} />}
+            {openingSections && occurrence && <OpenSectionsDialog scheduleId={s.schedule_id} occurrenceDate={occurrence} onClose={() => setOpeningSections(false)} />}
             <div className="flex flex-wrap gap-1">
               {FILTERS.map(([key, label]) => (
                 <button
@@ -299,7 +313,7 @@ export default function ScheduleDetail() {
 
 /** Give one open task to another team and/or move its due date. */
 function AssignDialog({ task, onClose }: { task: TaskListItem; onClose: () => void }) {
-  const { data: teams } = useGetTeamsQuery({ is_active: true, limit: 200 });
+  const { data: teams } = useGetTeamsQuery({ is_active: true, round_id: task.round?.round_id, limit: 200 });
   const [update, { isLoading }] = useUpdateTaskAssignmentMutation();
   const [teamId, setTeamId] = useState(task.team_id ?? "");
   const [day, setDay] = useState(dueToDay(task.due_at));
@@ -320,7 +334,7 @@ function AssignDialog({ task, onClose }: { task: TaskListItem; onClose: () => vo
         <DialogHeader>
           <DialogTitle>Team and due date</DialogTitle>
           <DialogDescription>
-            {task.company?.name} · {task.license?.license_number}. Only this task changes; the license keeps its team for later rounds.
+            {task.company?.name} · {task.license?.license_number}. Only this task changes; the license keeps its team for later tasks.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

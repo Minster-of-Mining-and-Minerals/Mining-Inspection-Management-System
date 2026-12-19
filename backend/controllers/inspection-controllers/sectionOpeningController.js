@@ -55,8 +55,8 @@ const matchScope = async (req, q) => {
     if (!isUuid(String(q.inspection_id || ""))) throw bad("Choose the inspection.");
     where.inspection_id = q.inspection_id;
   } else {
-    if (!SectionOpening.SCOPES.includes(scope)) throw bad("Choose what to open: one inspection, chosen licenses, a round, a team or a region.");
-    if (!isUuid(String(q.schedule_id || "")) || !DAY.test(String(q.occurrence_date || ""))) throw bad("Choose the round.");
+    if (!SectionOpening.SCOPES.includes(scope)) throw bad("Choose what to open: one inspection, chosen licenses, all of a schedule's tasks, a team or a region.");
+    if (!isUuid(String(q.schedule_id || "")) || !DAY.test(String(q.occurrence_date || ""))) throw bad("Choose the schedule and its date.");
     where.schedule_id = q.schedule_id;
     where.occurrence_date = q.occurrence_date;
     if (scope === "licenses") {
@@ -523,7 +523,7 @@ const closeAllOpenings = async (req, res) => {
     if (b.inspection_id && isUuid(String(b.inspection_id)))
       and.push({ opening_id: { [Op.in]: literal(`(SELECT opening_id FROM section_opening_items WHERE inspection_id = ${sequelize.escape(b.inspection_id)})`) } });
     else if (isUuid(String(b.schedule_id || "")) && DAY.test(String(b.occurrence_date || ""))) and.push(inRound(b.schedule_id, b.occurrence_date));
-    else if (!b.all) throw bad("Choose the round or the inspection.");
+    else if (!b.all) throw bad("Choose the schedule and its date, or the inspection.");
     const openings = await SectionOpening.findAll({ where: { ...scopeWhere(req), [Op.and]: and } });
     if (!openings.length) throw bad("Nothing is open.", 409);
     const n = await svc.closeOpenings(openings, { closedBy: req.user.user_id, reason: "manual" });

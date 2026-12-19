@@ -19,6 +19,7 @@ import { useGetFormsQuery } from "@/redux/api/formApi";
 import { useGetLicensesQuery } from "@/redux/api/companyApi";
 import { useCreateScheduleMutation, usePreviewScheduleMutation, useUpdateScheduleMutation } from "@/redux/api/inspectionApi";
 import type { LicenseTypeKey } from "@/redux/types/form";
+import type { InspectionRound } from "@/redux/types/round";
 import { FREQUENCY_LABEL, Frequency, ScheduleDetail, SchedulePayload, ScheduleTarget, WEEKDAY_LONG, WEEKDAY_SHORT } from "@/redux/types/inspection";
 import { formatCalendarDate } from "@/utils/date";
 import { describeDue, describeFrequency, dueText } from "./taskUi";
@@ -30,13 +31,13 @@ const selectClass = "h-9 w-full rounded-md border border-input bg-transparent px
 interface Props {
   /** Editing an existing schedule; omit to create */
   schedule?: ScheduleDetail;
-  /** Preselect a form when creating from a form's page */
-  formId?: string;
+  /** The round a new schedule goes into */
+  round?: InspectionRound;
   onClose: () => void;
   onSaved?: (scheduleId: string) => void;
 }
 
-export function ScheduleFormDialog({ schedule, formId, onClose, onSaved }: Props) {
+export function ScheduleFormDialog({ schedule, round, onClose, onSaved }: Props) {
   const editing = !!schedule;
   const hasTasks = (schedule?.occurrence_count ?? 0) > 0;
   const { data: forms = [] } = useGetFormsQuery();
@@ -57,7 +58,7 @@ export function ScheduleFormDialog({ schedule, formId, onClose, onSaved }: Props
           due_days: schedule.due_days,
           notes: schedule.notes,
         }
-      : { form_id: formId, name: "", target_type: "assigned", license_type: "mining", license_ids: [], frequency: "weekly", weekdays: null, start_date: todayLocal(), end_date: null, due_days: 7, notes: "" },
+      : { round_id: round?.round_id, name: "", target_type: "teams", license_type: "mining", license_ids: [], frequency: "weekly", weekdays: null, start_date: todayLocal(), end_date: null, due_days: 7, notes: "" },
   );
   const [dueTouched, setDueTouched] = useState(editing);
   const set = (patch: Partial<SchedulePayload>) => setV((cur) => ({ ...cur, ...patch }));
@@ -135,9 +136,9 @@ export function ScheduleFormDialog({ schedule, formId, onClose, onSaved }: Props
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{editing ? "Edit schedule" : "New inspection schedule"}</DialogTitle>
+          <DialogTitle>{editing ? "Edit schedule" : round ? `Add a schedule to ${round.name}` : "New inspection schedule"}</DialogTitle>
           <DialogDescription>
-            Each time the schedule comes round, every covered license gets a task for its team. {editing && "Changes apply to tasks created from now on."}
+            On each of its dates, every covered license gets a task for its team in this round. {editing && "Changes apply to tasks created from now on."}
           </DialogDescription>
         </DialogHeader>
 
@@ -166,6 +167,7 @@ export function ScheduleFormDialog({ schedule, formId, onClose, onSaved }: Props
             <legend className="text-sm font-medium">Which licenses *</legend>
             {(
               [
+                ["teams", "All licenses of this round’s teams", "Every license given to a team in this round, including ones you give them later."],
                 ["assigned", "Everyone the checklist applies to", "Follows the checklist’s “Applies to” list, including licenses added to it later."],
                 ["license_type", "All licenses of one type", "Every active exploration or mining license."],
                 ["licenses", "Chosen licenses", "Pick them one by one, e.g. for a short daily check."],
@@ -313,9 +315,14 @@ export function ScheduleFormDialog({ schedule, formId, onClose, onSaved }: Props
                 <p>
                   <strong>{pv.license_count}</strong> license{pv.license_count === 1 ? "" : "s"} → {pv.license_count} task{pv.license_count === 1 ? "" : "s"} each time.
                 </p>
+                {v.target_type === "teams" && pv.license_count === 0 && (
+                  <p className="flex items-center gap-1 text-amber-700">
+                    <AlertTriangle className="h-4 w-4 shrink-0" /> The teams of this round have no licenses yet. They get tasks on the next date after you add them.
+                  </p>
+                )}
                 {pv.licenses_without_team > 0 && (
                   <p className="flex items-center gap-1 text-amber-700">
-                    <AlertTriangle className="h-4 w-4" /> {pv.licenses_without_team} license(s) have no team; their tasks wait until you assign one.
+                    <AlertTriangle className="h-4 w-4" /> {pv.licenses_without_team} license(s) have no team in this round; their tasks wait until you assign one.
                   </p>
                 )}
                 {pv.next.length > 0 ? (
